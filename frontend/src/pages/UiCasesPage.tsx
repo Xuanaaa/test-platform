@@ -20,12 +20,15 @@ import {
   CloudUploadOutlined,
   CodeOutlined,
   DownOutlined,
+  ExportOutlined,
   FileTextOutlined,
   FolderOpenOutlined,
   PlayCircleOutlined,
+  PlaySquareOutlined,
   RightOutlined,
   UserOutlined,
 } from '@ant-design/icons'
+import { useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import type {
   CatalogCase,
@@ -40,6 +43,14 @@ interface Props {
   projectKey?: string
 }
 
+interface ActionLabelMeta {
+  label: string
+  kind: string
+  color: string
+  bg: string
+  border: string
+}
+
 interface SelectedCaseRef {
   repoKey: string
   branch: string
@@ -48,41 +59,231 @@ interface SelectedCaseRef {
   contexts: CatalogContextDoc[]
 }
 
-function classifyStep(step: CatalogStep, nodeMap: Record<string, CatalogCustomNode>) {
-  const act = (step.action || '').trim()
-  if (act === 'aiAct' || act.startsWith('aiTap') || act.startsWith('aiInput')) {
-    return { kind: 'aiAct', label: 'AI 操作', color: '#722ed1', bg: '#f9f0ff', border: '#d3adf7' }
-  }
-  if (act === 'aiAssert' || act.startsWith('aiWait') || act.startsWith('aiQuery')) {
-    return { kind: 'aiAssert', label: 'AI 断言', color: '#15803d', bg: '#f0fdf4', border: '#bbf7d0' }
-  }
-  if (act.includes('.') || nodeMap[act]) {
-    return { kind: 'node', label: 'Node', color: '#4338ca', bg: '#eef2ff', border: '#c7d2fe' }
-  }
-  return { kind: 'step', label: '', color: '#1677ff', bg: '#f0f7ff', border: '#bae0ff' }
+interface FolderTreeNode {
+  name: string
+  pathKey: string
+  children: FolderTreeNode[]
+  cases: CatalogCase[]
+  totalCount: number
 }
 
-function parseDetailParams(detail?: string): Array<{ k: string; v: string }> {
-  if (!detail) return []
-  const parts = detail.split(/,\s*(?=[a-zA-Z0-9_]+=)/)
-  const pairs: Array<{ k: string; v: string }> = []
-  for (const p of parts) {
-    const idx = p.indexOf('=')
-    if (idx > 0 && idx < 32 && !p.startsWith('http')) {
-      pairs.push({ k: p.slice(0, idx).trim(), v: p.slice(idx + 1).trim() })
+function buildFolderTree(repoKey: string, cases: CatalogCase[]): FolderTreeNode[] {
+  const rootMap = new Map<string, FolderTreeNode>()
+
+  const getOrCreate = (
+    parentMap: Map<string, FolderTreeNode>,
+    parentPath: string,
+    seg: string,
+  ): FolderTreeNode => {
+    const pathKey = `${parentPath}/${seg}`
+    let node = parentMap.get(seg)
+    if (!node) {
+      node = { name: seg, pathKey, children: [], cases: [], totalCount: 0 }
+      parentMap.set(seg, node)
+    }
+    return node
+  }
+
+  // Keep a lookup of child maps for O(1) tree building
+  const childMaps = new Map<FolderTreeNode, Map<string, FolderTreeNode>>()
+
+  for (const c of cases) {
+    const rawPath = (c.filePath || '').replace(/\\/g, '/').replace(/^\/+/, '')
+    const segments = rawPath.split('/').filter(Boolean)
+    // Drop filename (last segment) and leading 'cases' / 'specs' root directory
+    let dirs = segments.length > 1 ? segments.slice(0, -1) : []
+    if (dirs.length > 0 && (dirs[0] === 'cases' || dirs[0] === 'specs')) {
+      dirs = dirs.slice(1)
+    }
+    if (dirs.length === 0) {
+      dirs = [c.module || 'default']
+    }
+
+    let currentMap = rootMap
+    let currentPath = `folder:${repoKey}`
+    let targetNode: FolderTreeNode | null = null
+
+    for (const seg of dirs) {
+      const node = getOrCreate(currentMap, currentPath, seg)
+      currentPath = node.pathKey
+      targetNode = node
+      let nextMap = childMaps.get(node)
+      if (!nextMap) {
+        nextMap = new Map<string, FolderTreeNode>()
+        childMaps.set(node, nextMap)
+      }
+      currentMap = nextMap
+    }
+
+    if (targetNode) {
+      targetNode.cases.push(c)
     }
   }
-  return pairs
+
+  const finalize = (node: FolderTreeNode): FolderTreeNode => {
+    const cMap = childMaps.get(node)
+    const kids = cMap
+      ? Array.from(cMap.values())
+          .map(finalize)
+          .sort((a, b) => a.name.localeCompare(b.name))
+      : []
+    node.children = kids
+    node.totalCount =
+      node.cases.length + kids.reduce((acc, k) => acc + k.totalCount, 0)
+    return node
+  }
+
+  return Array.from(rootMap.values())
+    .map(finalize)
+    .sort((a, b) => a.name.localeCompare(b.name))
+}
+
+function classifyStep(
+  step: CatalogStep,
+  nodeMap: Record<string, CatalogCustomNode>,
+  actionLabels: Record<string, ActionLabelMeta>,
+) {
+  const act = (step.action || '').trim()
+  if (actionLabels[act]) {
+    return actionLabels[act]
+  }
+  if (act.includes('.') || nodeMap[act]) {
+    return {
+      kind: 'node',
+      label: 'Node',
+      color: '#4338ca',
+      bg: '#eef2ff',
+      border: '#c7d2fe',
+    }
+  }
+  return {
+    kind: 'step',
+    label: '',
+    color: '#1677ff',
+    bg: '#f0f7ff',
+    border: '#bae0ff',
+  }
+}
+
+interface ParsedParam {
+  k: string
+  v: string
+  isComplex: boolean
+  pretty?: string
+}
+
+/**
+ * Parse flat key=value strings (including nested JSON objects/arrays like query={...}, codes=[...], $={"timeout":180000})
+ * without breaking on commas inside braces or brackets.
+ */
+function parseStructuredParams(detail?: string): {
+  timeoutSec: number | null
+  inlineParams: ParsedParam[]
+  allParams: ParsedParam[]
+} {
+  if (!detail) return { timeoutSec: null, inlineParams: [], allParams: [] }
+  // Split top-level key=value segments respecting {}, [], and quotes
+  const parts: string[] = []
+  let depth = 0
+  let inStr: string | null = null
+  let escaped = false
+  let start = 0
+  for (let i = 0; i < detail.length; i++) {
+    const ch = detail[i]
+    if (escaped) {
+      escaped = false
+      continue
+    }
+    if (ch === '\\') {
+      escaped = true
+      continue
+    }
+    if (inStr) {
+      if (ch === inStr) inStr = null
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      inStr = ch
+      continue
+    }
+    if (ch === '{' || ch === '[') depth++
+    else if (ch === '}' || ch === ']') depth = Math.max(0, depth - 1)
+    else if ((ch === ',' || ch === ' ') && depth === 0) {
+      // Check if next token looks like a new key=
+      const rest = detail.slice(i + 1).trimStart()
+      if (/^[\$a-zA-Z0-9_.-]+\s*=/.test(rest)) {
+        const seg = detail.slice(start, i).trim().replace(/,$/, '')
+        if (seg) parts.push(seg)
+        start = i + 1
+      }
+    }
+  }
+  const tail = detail.slice(start).trim().replace(/,$/, '')
+  if (tail) parts.push(tail)
+
+  let timeoutSec: number | null = null
+  const allParams: ParsedParam[] = []
+  const inlineParams: ParsedParam[] = []
+
+  for (const seg of parts) {
+    const eqIdx = seg.indexOf('=')
+    if (eqIdx <= 0 || eqIdx > 36) continue
+    const k = seg.slice(0, eqIdx).trim()
+    const v = seg.slice(eqIdx + 1).trim()
+    if (!k) continue
+
+    // Extract timeout cleanly from $={"timeout":180000}
+    if (k === '$') {
+      try {
+        const obj = JSON.parse(v)
+        if (obj && typeof obj.timeout === 'number') {
+          timeoutSec = Math.round(obj.timeout / 1000)
+        }
+        allParams.push({ k: '运行选项 ($)', v, isComplex: true, pretty: JSON.stringify(obj, null, 2) })
+        continue
+      } catch {
+        // fall through
+      }
+    }
+
+    let isComplex = v.length > 44 || v.startsWith('{') || v.startsWith('[')
+    let pretty: string | undefined
+    if (v.startsWith('{') || v.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(v)
+        pretty = JSON.stringify(parsed, null, 2)
+        // Small 1-2 item string array can still be shown concisely inline
+        if (Array.isArray(parsed) && parsed.length <= 2 && v.length <= 42) {
+          isComplex = false
+        }
+      } catch {
+        // keep raw
+      }
+    }
+
+    const item: ParsedParam = { k, v, isComplex, pretty }
+    allParams.push(item)
+    if (!isComplex && inlineParams.length < 4) {
+      inlineParams.push(item)
+    }
+  }
+
+  return { timeoutSec, inlineParams, allParams }
 }
 
 export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
+  const navigate = useNavigate()
   const [bundles, setBundles] = useState<RepoCatalogBundle[]>([])
+  const [actionLabels, setActionLabels] = useState<Record<string, ActionLabelMeta>>({})
   const [loading, setLoading] = useState(false)
   const [keyword, setKeyword] = useState('')
   const [engineFilter, setEngineFilter] = useState<string>('ALL')
   const [ownerFilter, setOwnerFilter] = useState<string | undefined>()
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const [expandedStepParams, setExpandedStepParams] = useState<Record<string, boolean>>({})
   const [selected, setSelected] = useState<SelectedCaseRef | null>(null)
+  const [latestReplay, setLatestReplay] = useState<any | null>(null)
+  const [loadingReplay, setLoadingReplay] = useState(false)
   const [activeTab, setActiveTab] = useState('visual')
   const [highlightLine, setHighlightLine] = useState<number | undefined>()
   const [sourceScope, setSourceScope] = useState<'case' | 'full'>('case')
@@ -94,8 +295,12 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
   const load = async () => {
     setLoading(true)
     try {
-      const data = await api.listUiCaseCatalogs(projectId)
+      const [data, labels] = await Promise.all([
+        api.listUiCaseCatalogs(projectId),
+        api.getActionLabels().catch(() => ({})),
+      ])
       setBundles(data)
+      setActionLabels(labels)
       if (!selected) {
         for (const b of data) {
           if (b.catalog?.cases?.length) {
@@ -117,10 +322,41 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
 
   useEffect(() => {
     setSelected(null)
+    setExpandedStepParams({})
+    setLatestReplay(null)
     load()
   }, [projectId])
 
-  // Accurately scroll the highlighted source line into the center of the code container
+  // Fetch latest execution replay (reusing SDK player) whenever selected case changes
+  useEffect(() => {
+    if (!selected) {
+      setLatestReplay(null)
+      return
+    }
+    let cancelled = false
+    setLoadingReplay(true)
+    api
+      .getLatestCaseReplay({
+        project_id: projectId,
+        repo_key: selected.repoKey,
+        case_name: selected.item.name,
+        file_path: selected.item.filePath,
+      })
+      .then((res) => {
+        if (!cancelled) setLatestReplay(res)
+      })
+      .catch(() => {
+        if (!cancelled) setLatestReplay({ found: false })
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingReplay(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [projectId, selected?.repoKey, selected?.item.id])
+
+  // Accurately scroll highlighted line to center of code viewport
   useEffect(() => {
     if (activeTab !== 'source' || !highlightLine) return
     const timer = window.setTimeout(() => {
@@ -140,13 +376,12 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
     return Array.from(set)
   }, [bundles])
 
-  const totalVisibleCases = useMemo(() => {
+  const repoTrees = useMemo(() => {
     const kw = keyword.trim().toLowerCase()
-    let count = 0
-    bundles.forEach((b) => {
-      ;(b.catalog?.cases || []).forEach((c) => {
-        if (engineFilter !== 'ALL' && c.engine !== engineFilter) return
-        if (ownerFilter && c.owner !== ownerFilter) return
+    return bundles.map((b) => {
+      const filtered = (b.catalog?.cases || []).filter((c) => {
+        if (engineFilter !== 'ALL' && c.engine !== engineFilter) return false
+        if (ownerFilter && c.owner !== ownerFilter) return false
         if (
           kw &&
           !c.name.toLowerCase().includes(kw) &&
@@ -154,13 +389,22 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
           !(c.feature || '').toLowerCase().includes(kw) &&
           !c.filePath.toLowerCase().includes(kw)
         ) {
-          return
+          return false
         }
-        count += 1
+        return true
       })
+      return {
+        bundle: b,
+        totalCases: filtered.length,
+        tree: buildFolderTree(b.repo.repo_key, filtered),
+      }
     })
-    return count
   }, [bundles, keyword, engineFilter, ownerFilter])
+
+  const totalVisibleCases = useMemo(
+    () => repoTrees.reduce((acc, r) => acc + r.totalCases, 0),
+    [repoTrees],
+  )
 
   const nodeMap = useMemo(() => {
     const map: Record<string, CatalogCustomNode> = {}
@@ -193,7 +437,6 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
       }))
   }, [selected])
 
-  // Compute source lines: either focused on the current case slice or full file, preserving exact real line numbers
   const sourceLines = useMemo(() => {
     const raw = selected?.item.sourceCode?.content || ''
     if (!raw) return []
@@ -202,7 +445,6 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
 
     const startLine = Math.max(1, selected.item.line - 1)
     let endLine = all.length
-    // For TS/Playwright files with multiple tests, stop right before the next sibling test(...)
     if (selected.item.sourceCode?.language !== 'yaml') {
       const maxStepLine = Math.max(
         startLine,
@@ -237,7 +479,6 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
   const jumpToLine = (line?: number) => {
     if (line) {
       setHighlightLine(line)
-      // Ensure line is visible if outside case slice
       const inSlice = sourceLines.some((l) => l.ln === line)
       if (!inSlice) setSourceScope('full')
     }
@@ -265,6 +506,130 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
     }
   }
 
+  // Recursive folder tree renderer
+  const renderFolderNode = (
+    node: FolderTreeNode,
+    bundle: RepoCatalogBundle,
+    depth: number,
+  ): React.ReactNode => {
+    const isCollapsed = Boolean(collapsed[node.pathKey])
+    return (
+      <div key={node.pathKey} style={{ marginTop: 2 }}>
+        <div
+          onClick={() => toggleKey(node.pathKey)}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '4px 6px',
+            borderRadius: 5,
+            cursor: 'pointer',
+            color: '#334155',
+            fontWeight: 600,
+            fontSize: 12,
+          }}
+        >
+          <span
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 5,
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {isCollapsed ? (
+              <RightOutlined style={{ fontSize: 9, color: '#94a3b8', flex: '0 0 auto' }} />
+            ) : (
+              <DownOutlined style={{ fontSize: 9, color: '#94a3b8', flex: '0 0 auto' }} />
+            )}
+            <FolderOpenOutlined style={{ color: '#64748b', fontSize: 12, flex: '0 0 auto' }} />
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{node.name}</span>
+          </span>
+          <span style={{ fontSize: 11, color: '#94a3b8', flex: '0 0 auto', marginLeft: 6 }}>
+            {node.totalCount}
+          </span>
+        </div>
+
+        {!isCollapsed && (
+          <div
+            style={{
+              marginLeft: 10,
+              paddingLeft: 8,
+              borderLeft: '1px solid #e2e8f0',
+            }}
+          >
+            {node.children.map((child) => renderFolderNode(child, bundle, depth + 1))}
+            {node.cases.map((c) => {
+              const isActive =
+                selected?.repoKey === bundle.repo.repo_key && selected?.item.id === c.id
+              const isYaml = c.engine === 'midscene-yaml'
+              return (
+                <Tooltip
+                  key={c.id}
+                  title={`${c.name}（${isYaml ? 'Midscene YAML' : 'Playwright'} · @${c.owner}）`}
+                  placement="right"
+                >
+                  <div
+                    onClick={() => {
+                      setSelected({
+                        repoKey: bundle.repo.repo_key,
+                        branch: bundle.repo.default_branch,
+                        item: c,
+                        nodes: bundle.catalog?.nodes || [],
+                        contexts: bundle.catalog?.contexts || [],
+                      })
+                      setExpandedStepParams({})
+                      setHighlightLine(c.line)
+                    }}
+                    style={{
+                      height: 29,
+                      padding: '0 7px',
+                      borderRadius: 6,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 7,
+                      background: isActive ? '#e6f4ff' : 'transparent',
+                      color: isActive ? '#0958d9' : '#1e293b',
+                      fontWeight: isActive ? 600 : 450,
+                      fontSize: 12.5,
+                    }}
+                  >
+                    {/* Minimal 6px engine dot instead of bulky PW/YAML tag */}
+                    <span
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: 99,
+                        flex: '0 0 6px',
+                        background: isYaml ? '#9333ea' : '#2563eb',
+                        opacity: isActive ? 1 : 0.72,
+                      }}
+                    />
+                    <span
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {c.name}
+                    </span>
+                  </div>
+                </Tooltip>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div
       style={{
@@ -274,11 +639,11 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
         overflow: 'hidden',
       }}
     >
-      {/* LEFT PANE: High-Density Compact Directory Tree */}
+      {/* LEFT PANE: Balanced Width Nested Directory Tree */}
       <aside
         style={{
-          width: 344,
-          flex: '0 0 344px',
+          width: 'clamp(340px, 27vw, 430px)',
+          flex: '0 0 clamp(340px, 27vw, 430px)',
           background: '#fff',
           borderRight: '1px solid #e6eaf0',
           display: 'flex',
@@ -338,7 +703,7 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
           </Button>
         </div>
 
-        {/* Compact Filter Bar */}
+        {/* Filter Bar */}
         <div
           style={{
             padding: '8px 10px',
@@ -352,7 +717,7 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
           <Input.Search
             size="small"
             allowClear
-            placeholder="搜索用例、业务域、文件…"
+            placeholder="搜索用例、目录、文件…"
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
           />
@@ -379,42 +744,18 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
           </div>
         </div>
 
-        {/* High-Density Tree */}
+        {/* Recursive Nested Folder Tree */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '6px 8px 16px' }}>
           <Spin spinning={loading}>
-            {bundles.length === 0 ? (
+            {repoTrees.length === 0 ? (
               <Empty description="暂无自动化仓库" style={{ marginTop: 40 }} />
             ) : (
-              bundles.map((b) => {
-                const kw = keyword.trim().toLowerCase()
-                const cases = (b.catalog?.cases || []).filter((c) => {
-                  if (engineFilter !== 'ALL' && c.engine !== engineFilter) return false
-                  if (ownerFilter && c.owner !== ownerFilter) return false
-                  if (
-                    kw &&
-                    !c.name.toLowerCase().includes(kw) &&
-                    !c.module.toLowerCase().includes(kw) &&
-                    !(c.feature || '').toLowerCase().includes(kw) &&
-                    !c.filePath.toLowerCase().includes(kw)
-                  ) {
-                    return false
-                  }
-                  return true
-                })
-
-                const byModule: Record<string, CatalogCase[]> = {}
-                cases.forEach((c) => {
-                  const mod = c.module || 'default'
-                  if (!byModule[mod]) byModule[mod] = []
-                  byModule[mod].push(c)
-                })
-                const repoCollapsed = Boolean(collapsed[`repo:${b.repo.repo_key}`])
-
+              repoTrees.map(({ bundle, totalCases, tree }) => {
+                const repoCollapsed = Boolean(collapsed[`repo:${bundle.repo.repo_key}`])
                 return (
-                  <div key={b.repo.id} style={{ marginBottom: 8 }}>
-                    {/* Level 1: Repo */}
+                  <div key={bundle.repo.id} style={{ marginBottom: 8 }}>
                     <div
-                      onClick={() => toggleKey(`repo:${b.repo.repo_key}`)}
+                      onClick={() => toggleKey(`repo:${bundle.repo.repo_key}`)}
                       style={{
                         display: 'flex',
                         alignItems: 'center',
@@ -427,144 +768,43 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
                         fontSize: 12.5,
                       }}
                     >
-                      <Space size={5}>
-                        {repoCollapsed ? <RightOutlined style={{ fontSize: 9 }} /> : <DownOutlined style={{ fontSize: 9 }} />}
+                      <span
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 5,
+                          minWidth: 0,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {repoCollapsed ? (
+                          <RightOutlined style={{ fontSize: 9 }} />
+                        ) : (
+                          <DownOutlined style={{ fontSize: 9 }} />
+                        )}
                         <BranchesOutlined style={{ color: '#1677ff', fontSize: 12 }} />
-                        <span>{b.repo.repo_key}</span>
+                        <span>{bundle.repo.repo_key}</span>
                         <span style={{ fontSize: 11, color: '#64748b', fontWeight: 400 }}>
-                          {b.repo.default_branch}
+                          {bundle.repo.default_branch}
                         </span>
-                      </Space>
+                      </span>
                       <Space size={5}>
-                        <Badge status={b.repo.lint_status === 'PASS' ? 'success' : 'error'} />
-                        <span style={{ fontSize: 11, color: '#64748b' }}>{cases.length}</span>
+                        <Badge status={bundle.repo.lint_status === 'PASS' ? 'success' : 'error'} />
+                        <span style={{ fontSize: 11, color: '#64748b' }}>{totalCases}</span>
                       </Space>
                     </div>
 
-                    {/* Level 2: Module */}
                     {!repoCollapsed && (
-                      <div style={{ paddingLeft: 6, marginTop: 3 }}>
-                        {Object.entries(byModule).map(([modName, modCases]) => {
-                          const modKey = `mod:${b.repo.repo_key}:${modName}`
-                          const modCollapsed = Boolean(collapsed[modKey])
-                          return (
-                            <div key={modKey} style={{ marginBottom: 3 }}>
-                              <div
-                                onClick={() => toggleKey(modKey)}
-                                style={{
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'space-between',
-                                  padding: '3px 6px',
-                                  borderRadius: 5,
-                                  cursor: 'pointer',
-                                  color: '#475569',
-                                  fontWeight: 600,
-                                  fontSize: 12,
-                                }}
-                              >
-                                <Space size={5}>
-                                  {modCollapsed ? (
-                                    <RightOutlined style={{ fontSize: 9, color: '#94a3b8' }} />
-                                  ) : (
-                                    <DownOutlined style={{ fontSize: 9, color: '#94a3b8' }} />
-                                  )}
-                                  <FolderOpenOutlined style={{ color: '#64748b', fontSize: 12 }} />
-                                  <span>{modName}</span>
-                                </Space>
-                                <span style={{ fontSize: 11, color: '#94a3b8' }}>
-                                  {modCases.length}
-                                </span>
-                              </div>
-
-                              {/* Level 3: Compact Single-Line Case Rows */}
-                              {!modCollapsed && (
-                                <div
-                                  style={{
-                                    marginLeft: 10,
-                                    paddingLeft: 6,
-                                    borderLeft: '1px solid #e2e8f0',
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    gap: 1,
-                                    marginTop: 2,
-                                  }}
-                                >
-                                  {modCases.map((c) => {
-                                    const isActive =
-                                      selected?.repoKey === b.repo.repo_key &&
-                                      selected?.item.id === c.id
-                                    const isYaml = c.engine === 'midscene-yaml'
-                                    return (
-                                      <Tooltip key={c.id} title={`${c.name}（${c.steps.length}步 · @${c.owner}）`} placement="right">
-                                        <div
-                                          onClick={() => {
-                                            setSelected({
-                                              repoKey: b.repo.repo_key,
-                                              branch: b.repo.default_branch,
-                                              item: c,
-                                              nodes: b.catalog?.nodes || [],
-                                              contexts: b.catalog?.contexts || [],
-                                            })
-                                            setHighlightLine(c.line)
-                                          }}
-                                          style={{
-                                            height: 30,
-                                            padding: '0 7px',
-                                            borderRadius: 6,
-                                            cursor: 'pointer',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            gap: 6,
-                                            background: isActive ? '#e6f4ff' : 'transparent',
-                                            color: isActive ? '#0958d9' : '#1e293b',
-                                            fontWeight: isActive ? 600 : 450,
-                                            fontSize: 12.5,
-                                          }}
-                                        >
-                                          <span
-                                            style={{
-                                              flex: '0 0 auto',
-                                              fontSize: 10,
-                                              fontWeight: 700,
-                                              padding: '0 4px',
-                                              lineHeight: '16px',
-                                              borderRadius: 4,
-                                              background: isYaml ? '#f3e8ff' : '#eff6ff',
-                                              color: isYaml ? '#7e22ce' : '#1d4ed8',
-                                            }}
-                                          >
-                                            {isYaml ? 'YAML' : 'PW'}
-                                          </span>
-                                          <span
-                                            style={{
-                                              flex: 1,
-                                              minWidth: 0,
-                                              overflow: 'hidden',
-                                              textOverflow: 'ellipsis',
-                                              whiteSpace: 'nowrap',
-                                            }}
-                                          >
-                                            {c.name}
-                                          </span>
-                                          <span
-                                            style={{
-                                              flex: '0 0 auto',
-                                              fontSize: 11,
-                                              color: isActive ? '#1677ff' : '#94a3b8',
-                                            }}
-                                          >
-                                            {c.steps.length}步
-                                          </span>
-                                        </div>
-                                      </Tooltip>
-                                    )
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                          )
-                        })}
+                      <div style={{ paddingLeft: 4, marginTop: 3 }}>
+                        {tree.length === 0 ? (
+                          <div style={{ fontSize: 12, color: '#94a3b8', padding: '6px 10px' }}>
+                            无匹配用例
+                          </div>
+                        ) : (
+                          tree.map((node) => renderFolderNode(node, bundle, 0))
+                        )}
                       </div>
                     )}
                   </div>
@@ -575,14 +815,14 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
         </div>
       </aside>
 
-      {/* RIGHT PANE: Compact Report-Style Case Visualizer */}
-      <main style={{ flex: 1, minWidth: 0, overflowY: 'auto', padding: '14px 20px 28px' }}>
+      {/* RIGHT PANE: Full-Width Clean Visualizer (no wasted side margins) */}
+      <main style={{ flex: 1, minWidth: 0, overflowY: 'auto', padding: '14px 18px 28px' }}>
         {!selected ? (
           <div style={{ paddingTop: 120 }}>
             <Empty description="请在左侧选择一条 UI 自动化用例查看步骤与源码" />
           </div>
         ) : (
-          <div style={{ maxWidth: 1060, margin: '0 auto' }}>
+          <div style={{ width: '100%' }}>
             {/* Compact Header Card */}
             <div
               style={{
@@ -618,13 +858,25 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
                     </Tag>
                   ))}
                 </div>
-                <Button
-                  size="small"
-                  icon={<CodeOutlined />}
-                  onClick={() => jumpToLine(selected.item.line)}
-                >
-                  原始脚本
-                </Button>
+                <Space size={8}>
+                  {latestReplay?.found && (
+                    <Button
+                      size="small"
+                      type={activeTab === 'replay' ? 'primary' : 'default'}
+                      icon={<PlaySquareOutlined />}
+                      onClick={() => setActiveTab('replay')}
+                    >
+                      最近回放 · {latestReplay.status === 'passed' ? '通过' : '失败'}
+                    </Button>
+                  )}
+                  <Button
+                    size="small"
+                    icon={<CodeOutlined />}
+                    onClick={() => jumpToLine(selected.item.line)}
+                  >
+                    原始脚本
+                  </Button>
+                </Space>
               </div>
 
               <div
@@ -695,7 +947,6 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
                               <span>{group.items.length} 步</span>
                             </div>
 
-                            {/* Single bordered compact list — matching execution report density */}
                             <div
                               style={{
                                 border: '1px solid #e6eaf0',
@@ -705,147 +956,276 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
                               }}
                             >
                               {group.items.map(({ step, seq }, idx) => {
-                                const style = classifyStep(step, nodeMap)
+                                const style = classifyStep(step, nodeMap, actionLabels)
                                 const nodeDef = nodeMap[step.action]
-                                const params = parseDetailParams(step.detail)
+                                const isAi = style.kind.startsWith('ai_')
+                                const isNode = style.kind === 'node'
+                                const { timeoutSec, inlineParams, allParams } = isNode
+                                  ? parseStructuredParams(step.detail)
+                                  : { timeoutSec: null, inlineParams: [], allParams: [] }
                                 const hasExpectedTarget =
-                                  step.detail && step.detail.includes('预期目标:')
-                                const cleanTitle =
-                                  style.kind === 'aiAct' || style.kind === 'aiAssert'
-                                    ? step.detail || step.title.replace(/^ai\w+:\s*/, '')
-                                    : nodeDef
-                                      ? nodeDef.title
-                                      : step.title
+                                  !isNode && step.detail && step.detail.includes('预期目标:')
+                                const cleanTitle = isAi
+                                  ? step.detail || step.title.replace(/^ai\w+:\s*/i, '')
+                                  : nodeDef
+                                    ? nodeDef.title
+                                    : step.title
+                                // Deduplicate description when it repeats title
+                                const showDesc =
+                                  nodeDef?.description &&
+                                  nodeDef.description.trim() !== cleanTitle.trim() &&
+                                  !cleanTitle.includes(nodeDef.description.trim())
+                                const stepKey = `${selected.item.id}-${seq}`
+                                const paramsExpanded = Boolean(expandedStepParams[stepKey])
+                                const hasHiddenParams = allParams.length > inlineParams.length
 
                                 return (
                                   <div
                                     key={seq}
                                     style={{
-                                      display: 'flex',
-                                      alignItems: 'flex-start',
-                                      gap: 10,
-                                      padding: '8px 12px',
+                                      padding: '9px 12px',
                                       borderBottom:
                                         idx === group.items.length - 1
                                           ? 'none'
                                           : '1px solid #f1f5f9',
                                     }}
                                   >
-                                    {/* Compact step index */}
-                                    <span
+                                    {/* Row 1: Step index + Semantic badge + Readable Title + Right meta */}
+                                    <div
                                       style={{
-                                        width: 20,
-                                        height: 20,
-                                        marginTop: 1,
-                                        borderRadius: 99,
-                                        background: '#f1f5f9',
-                                        color: '#475569',
-                                        fontSize: 11,
-                                        fontWeight: 600,
-                                        display: 'inline-grid',
-                                        placeItems: 'center',
-                                        flex: '0 0 20px',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: 8,
                                       }}
                                     >
-                                      {seq}
-                                    </span>
-
-                                    {/* Compact step body */}
-                                    <div style={{ flex: 1, minWidth: 0 }}>
-                                      <div
+                                      <span
                                         style={{
-                                          display: 'flex',
-                                          alignItems: 'center',
-                                          gap: 6,
-                                          flexWrap: 'wrap',
-                                          lineHeight: 1.45,
+                                          width: 20,
+                                          height: 20,
+                                          borderRadius: 99,
+                                          background: '#f1f5f9',
+                                          color: '#475569',
+                                          fontSize: 11,
+                                          fontWeight: 600,
+                                          display: 'inline-grid',
+                                          placeItems: 'center',
+                                          flex: '0 0 20px',
                                         }}
                                       >
-                                        {style.label && (
-                                          <span
-                                            style={{
-                                              fontSize: 11,
-                                              fontWeight: 600,
-                                              padding: '0 6px',
-                                              borderRadius: 4,
-                                              background: style.bg,
-                                              color: style.color,
-                                              border: `1px solid ${style.border}`,
-                                            }}
-                                          >
-                                            {style.label}
-                                          </span>
-                                        )}
-                                        {style.kind === 'node' && (
-                                          <code
-                                            style={{
-                                              fontSize: 11.5,
-                                              padding: '0 5px',
-                                              borderRadius: 4,
-                                              background: '#f1f5f9',
-                                              color: '#334155',
-                                            }}
-                                          >
-                                            {step.action}
-                                          </code>
-                                        )}
-                                        <span style={{ fontSize: 13.5, fontWeight: 550, color: '#0f172a' }}>
-                                          {cleanTitle}
-                                        </span>
-                                        {params.map((p, i) => (
-                                          <span
-                                            key={i}
-                                            style={{
-                                              fontSize: 11.5,
-                                              padding: '0 6px',
-                                              borderRadius: 4,
-                                              background: '#f8fafc',
-                                              border: '1px solid #e2e8f0',
-                                              color: '#334155',
-                                            }}
-                                          >
-                                            <span style={{ color: '#64748b' }}>{p.k}=</span>
-                                            <strong>{p.v}</strong>
-                                          </span>
-                                        ))}
-                                        {hasExpectedTarget && (
-                                          <span
-                                            style={{
-                                              fontSize: 11.5,
-                                              padding: '0 6px',
-                                              borderRadius: 4,
-                                              background: '#fffbe6',
-                                              border: '1px solid #ffe58f',
-                                              color: '#ad6800',
-                                            }}
-                                          >
-                                            {step.detail}
-                                          </span>
-                                        )}
-                                      </div>
+                                        {seq}
+                                      </span>
 
-                                      {nodeDef?.description && (
-                                        <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
-                                          {nodeDef.description}
-                                        </div>
+                                      {style.label && (
+                                        <span
+                                          style={{
+                                            flex: '0 0 auto',
+                                            fontSize: 11,
+                                            fontWeight: 600,
+                                            padding: '0 6px',
+                                            lineHeight: '19px',
+                                            borderRadius: 4,
+                                            background: style.bg,
+                                            color: style.color,
+                                            border: `1px solid ${style.border}`,
+                                          }}
+                                        >
+                                          {style.label}
+                                        </span>
                                       )}
+
+                                      <span
+                                        style={{
+                                          fontSize: 13.5,
+                                          fontWeight: 600,
+                                          color: '#0f172a',
+                                          lineHeight: 1.45,
+                                          flex: 1,
+                                          minWidth: 0,
+                                        }}
+                                      >
+                                        {cleanTitle}
+                                      </span>
+
+                                      {/* Right compact technical metadata */}
+                                      <Space size={8} style={{ flex: '0 0 auto' }}>
+                                        {isNode && (
+                                          <Tooltip title={nodeDef?.description || step.action}>
+                                            <code
+                                              style={{
+                                                fontSize: 11.5,
+                                                padding: '1px 6px',
+                                                borderRadius: 4,
+                                                background: '#f8fafc',
+                                                border: '1px solid #e2e8f0',
+                                                color: '#64748b',
+                                              }}
+                                            >
+                                              {step.action}
+                                            </code>
+                                          </Tooltip>
+                                        )}
+                                        {timeoutSec !== null && (
+                                          <span style={{ fontSize: 11, color: '#94a3b8' }}>
+                                            ⏱ {timeoutSec}s
+                                          </span>
+                                        )}
+                                        {allParams.length > 0 && (
+                                          <a
+                                            style={{ fontSize: 11.5, color: '#1677ff' }}
+                                            onClick={() =>
+                                              setExpandedStepParams((p) => ({
+                                                ...p,
+                                                [stepKey]: !p[stepKey],
+                                              }))
+                                            }
+                                          >
+                                            {paramsExpanded
+                                              ? '收起参数 ▴'
+                                              : hasHiddenParams
+                                                ? `全部参数 (${allParams.length}) ▾`
+                                                : `参数 (${allParams.length}) ▾`}
+                                          </a>
+                                        )}
+                                        {step.line && (
+                                          <Tooltip title="定位到原始脚本对应行">
+                                            <a
+                                              style={{
+                                                fontSize: 12,
+                                                color: '#94a3b8',
+                                                fontFamily: 'ui-monospace, Menlo, monospace',
+                                              }}
+                                              onClick={() => jumpToLine(step.line)}
+                                            >
+                                              L{step.line}
+                                            </a>
+                                          </Tooltip>
+                                        )}
+                                      </Space>
                                     </div>
 
-                                    {/* Right-aligned line link */}
-                                    {step.line && (
-                                      <Tooltip title="定位到原始脚本对应行">
-                                        <a
+                                    {/* Row 2: Optional concise inline params / expected target / unique description */}
+                                    {(inlineParams.length > 0 || hasExpectedTarget || showDesc) && (
+                                      <div
+                                        style={{
+                                          marginLeft: 28,
+                                          marginTop: 5,
+                                          display: 'flex',
+                                          flexDirection: 'column',
+                                          gap: 4,
+                                        }}
+                                      >
+                                        {inlineParams.length > 0 && !paramsExpanded && (
+                                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                            {inlineParams.map((p, i) => (
+                                              <span
+                                                key={i}
+                                                style={{
+                                                  fontSize: 11.5,
+                                                  padding: '1px 7px',
+                                                  borderRadius: 4,
+                                                  background: '#f8fafc',
+                                                  border: '1px solid #e2e8f0',
+                                                  color: '#334155',
+                                                }}
+                                              >
+                                                <span style={{ color: '#64748b' }}>{p.k}: </span>
+                                                <strong style={{ fontWeight: 550 }}>{p.v}</strong>
+                                              </span>
+                                            ))}
+                                          </div>
+                                        )}
+                                        {hasExpectedTarget && (
+                                          <div>
+                                            <span
+                                              style={{
+                                                fontSize: 11.5,
+                                                padding: '1px 7px',
+                                                borderRadius: 4,
+                                                background: '#fffbe6',
+                                                border: '1px solid #ffe58f',
+                                                color: '#ad6800',
+                                              }}
+                                            >
+                                              {step.detail}
+                                            </span>
+                                          </div>
+                                        )}
+                                        {showDesc && (
+                                          <div style={{ fontSize: 12, color: '#64748b' }}>
+                                            {nodeDef?.description}
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+
+                                    {/* Expanded Clean 2-Column Structured Param Table */}
+                                    {paramsExpanded && allParams.length > 0 && (
+                                      <div
+                                        style={{
+                                          marginLeft: 28,
+                                          marginTop: 8,
+                                          border: '1px solid #e2e8f0',
+                                          borderRadius: 7,
+                                          overflow: 'hidden',
+                                          background: '#fafbfc',
+                                        }}
+                                      >
+                                        <table
                                           style={{
+                                            width: '100%',
+                                            borderCollapse: 'collapse',
                                             fontSize: 12,
-                                            color: '#94a3b8',
-                                            flex: '0 0 auto',
-                                            fontFamily: 'ui-monospace, Menlo, monospace',
                                           }}
-                                          onClick={() => jumpToLine(step.line)}
                                         >
-                                          L{step.line}
-                                        </a>
-                                      </Tooltip>
+                                          <tbody>
+                                            {allParams.map((p, i) => (
+                                              <tr
+                                                key={i}
+                                                style={{
+                                                  borderBottom:
+                                                    i === allParams.length - 1
+                                                      ? 'none'
+                                                      : '1px solid #eef1f5',
+                                                }}
+                                              >
+                                                <td
+                                                  style={{
+                                                    width: 150,
+                                                    padding: '6px 10px',
+                                                    color: '#475569',
+                                                    fontWeight: 600,
+                                                    verticalAlign: 'top',
+                                                    background: '#f1f5f9',
+                                                    borderRight: '1px solid #e2e8f0',
+                                                    fontFamily: 'ui-monospace, Menlo, monospace',
+                                                  }}
+                                                >
+                                                  {p.k}
+                                                </td>
+                                                <td style={{ padding: '6px 10px', color: '#0f172a' }}>
+                                                  {p.pretty ? (
+                                                    <pre
+                                                      style={{
+                                                        margin: 0,
+                                                        fontFamily: 'ui-monospace, Menlo, monospace',
+                                                        fontSize: 11.5,
+                                                        whiteSpace: 'pre-wrap',
+                                                        lineHeight: 1.5,
+                                                      }}
+                                                    >
+                                                      {p.pretty}
+                                                    </pre>
+                                                  ) : (
+                                                    <span style={{ fontFamily: 'ui-monospace, Menlo, monospace' }}>
+                                                      {p.v}
+                                                    </span>
+                                                  )}
+                                                </td>
+                                              </tr>
+                                            ))}
+                                          </tbody>
+                                        </table>
+                                      </div>
                                     )}
                                   </div>
                                 )
@@ -854,6 +1234,84 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
                           </div>
                         ))}
                       </div>
+                    ),
+                  },
+                  {
+                    key: 'replay',
+                    label: (
+                      <Space size={6}>
+                        <PlaySquareOutlined />
+                        <span>最近执行回放</span>
+                        {latestReplay?.found && (
+                          <Badge
+                            status={latestReplay.status === 'passed' ? 'success' : 'error'}
+                          />
+                        )}
+                      </Space>
+                    ),
+                    children: (
+                      <Spin spinning={loadingReplay}>
+                        {latestReplay?.found && latestReplay.player_url ? (
+                          <div>
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                marginBottom: 8,
+                                padding: '6px 10px',
+                                borderRadius: 7,
+                                background: '#fafbfc',
+                                border: '1px solid #eef1f5',
+                                fontSize: 12,
+                                color: '#475569',
+                              }}
+                            >
+                              <Space size={10} wrap>
+                                <Tag
+                                  color={latestReplay.status === 'passed' ? 'green' : 'red'}
+                                  style={{ margin: 0 }}
+                                >
+                                  {latestReplay.status === 'passed' ? '最近执行通过' : '最近执行失败'}
+                                </Tag>
+                                <span>
+                                  批次：<code>{latestReplay.run_key}</code>
+                                </span>
+                                <span>分支：{latestReplay.branch}</span>
+                                <span>环境：{latestReplay.env_name}</span>
+                                <span>
+                                  时间：{String(latestReplay.executed_at || '').replace('T', ' ').slice(0, 19)}
+                                </span>
+                              </Space>
+                              <a
+                                onClick={() =>
+                                  latestReplay.report_route && navigate(latestReplay.report_route)
+                                }
+                              >
+                                查看完整报告 <ExportOutlined />
+                              </a>
+                            </div>
+                            <iframe
+                              key={latestReplay.player_url}
+                              src={latestReplay.player_url}
+                              title={`Latest Replay ${selected.item.name}`}
+                              style={{
+                                width: '100%',
+                                height: 'calc(100vh - 280px)',
+                                minHeight: 540,
+                                border: '1px solid #e6eaf0',
+                                borderRadius: 8,
+                                display: 'block',
+                                background: '#fff',
+                              }}
+                            />
+                          </div>
+                        ) : (
+                          <div style={{ padding: '48px 0' }}>
+                            <Empty description="该用例暂无执行回放记录，待 CI / SDK 上报执行报告后将自动关联最近一次回放" />
+                          </div>
+                        )}
+                      </Spin>
                     ),
                   },
                   {
@@ -895,7 +1353,6 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
                           />
                         </div>
 
-                        {/* Clean Light-Theme Code Viewer (matching Execution Report style) */}
                         <div
                           ref={codeContainerRef}
                           style={{

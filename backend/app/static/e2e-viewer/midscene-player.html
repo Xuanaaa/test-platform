@@ -1692,13 +1692,19 @@
         }
       }
 
+      function getActionLabel(actionType) {
+        const key = String(actionType || '').trim();
+        const entry = (state.actionLabels && state.actionLabels[key]) || null;
+        return entry ? entry.label : key.toUpperCase();
+      }
+
       function syncStepUiForIndex(idx) {
         const item = state.flatEvents[idx];
         if (!item) return;
         const ev = item.event;
 
         el.subtitleOverlay.style.display = state.subtitleVisible ? 'inline-flex' : 'none';
-        el.subtitleBadge.textContent = ev.actionType.toUpperCase();
+        el.subtitleBadge.textContent = getActionLabel(ev.actionType);
         el.subtitleBadge.className =
           'player-subtitle-badge' +
           (ev.status === 'failed'
@@ -1734,7 +1740,7 @@
         el.detailActualVal.textContent =
           ev.actualValue || ev.details?.inputValue || ev.details?.targetUrl || '(无额外值)';
         el.detailL1Step.textContent = item.step.title;
-        el.detailActionMeta.textContent = `${ev.actionType} · ${formatMs(ev.durationMs)}`;
+        el.detailActionMeta.textContent = `${getActionLabel(ev.actionType)} (${ev.actionType}) · ${formatMs(ev.durationMs)}`;
         el.detailUrl.textContent = ev.url || '-';
         el.inspDetails.textContent = JSON.stringify(ev.details || {}, null, 2);
 
@@ -2023,7 +2029,7 @@
           card.appendChild(num);
           const tag = document.createElement('span');
           tag.className = 'frame-tag';
-          tag.textContent = item.event.actionType;
+          tag.textContent = getActionLabel(item.event.actionType);
           card.appendChild(tag);
           card.addEventListener('click', () => {
             stopPlayback();
@@ -2255,14 +2261,18 @@
           return;
         }
         try {
-          const [replayRes, allureRes] = await Promise.all([
+          const [replayRes, allureRes, labelsRes] = await Promise.all([
             fetch(dataParam, { cache: 'no-store' }),
             allureParam ? fetch(allureParam, { cache: 'no-store' }).catch(() => null) : Promise.resolve(null),
+            fetch('../action-labels.json', { cache: 'no-store' }).catch(() => null),
           ]);
           if (!replayRes.ok) throw new Error('HTTP ' + replayRes.status);
           state.payload = await replayRes.json();
           if (allureRes && allureRes.ok) {
             state.allureData = await allureRes.json();
+          }
+          if (labelsRes && labelsRes.ok) {
+            state.actionLabels = await labelsRes.json();
           }
           state.flatEvents = flattenPayload(state.payload);
           buildSegments(state.flatEvents);

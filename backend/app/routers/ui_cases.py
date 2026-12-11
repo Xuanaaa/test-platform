@@ -3,15 +3,91 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models import Project, UiAutoCase, UiAutoRepo
+from app.models import Project, UiAutoCase, UiAutoRepo, UiExecutionRun
 
 router = APIRouter(tags=["UI Case Catalog"])
+ACTION_LABELS_PATH = Path(__file__).resolve().parent.parent / "static" / "e2e-viewer" / "action-labels.json"
+
+
+@router.get("/api/v1/ui-cases/action-labels")
+def get_action_labels():
+    """返回用例目录与执行报告共用的动作中文映射字典（Single Source of Truth）。"""
+    if not ACTION_LABELS_PATH.is_file():
+        return JSONResponse(content={})
+    return FileResponse(ACTION_LABELS_PATH, media_type="application/json; charset=utf-8")
+
+
+@router.get("/api/v1/ui-cases/latest-replay")
+def get_latest_case_replay(
+    project_id: str | None = None,
+    repo_key: str | None = None,
+    case_name: str = "",
+    file_path: str | None = None,
+    db: Session = Depends(get_db),
+):
+    """查找指定用例最近一次执行记录及其 SDK 回放播放器地址（直接复用报告 SDK 组件）。"""
+    target_name = case_name.strip()
+    if not target_name:
+        return {"found": False}
+
+    q = select(UiExecutionRun).order_by(UiExecutionRun.started_at.desc())
+    if project_id:
+        q = q.where(UiExecutionRun.project_id == project_id)
+    if repo_key:
+        repo = db.scalar(select(UiAutoRepo).where(UiAutoRepo.repo_key == repo_key))
+        if repo:
+            q = q.where(UiExecutionRun.repo_id == repo.id)
+
+    runs = db.scalars(q.limit(30)).all()
+    norm_file = (file_path or "").replace("\\", "/").strip()
+
+    for run in runs:
+        idx_file = settings.storage_path / "reports" / run.run_key / "replay-index.json"
+        if not idx_file.is_file():
+            continue
+        try:
+            index_map = json.loads(idx_file.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+
+        matched = None
+        for entry in index_map.values():
+            e_name = str(entry.get("name", "")).strip()
+            e_suite = str(entry.get("suite", "")).replace("\\", "/").strip()
+            if e_name == target_name:
+                if norm_file and e_suite and (norm_file.endswith(e_suite) or e_suite.endswith(norm_file)):
+                    matched = entry
+                    break
+                if matched is None:
+                    matched = entry
+
+        if matched and matched.get("dataUrl"):
+            from urllib.parse import quote
+
+            data_url = str(matched["dataUrl"])
+            player_url = f"/reports/{run.run_key}/midscene-player/index.html?data={quote(data_url, safe='/.-_')}&auto-play=0"
+            return {
+                "found": True,
+                "run_key": run.run_key,
+                "report_name": (run.summary_json or {}).get("reportName") or f"执行报告 #{run.run_key}",
+                "branch": run.branch,
+                "env_name": run.env_name,
+                "status": str(matched.get("status", "passed")).lower(),
+                "duration_ms": int(matched.get("durationMs") or 0),
+                "executed_at": run.started_at.isoformat(),
+                "failure_message": matched.get("failureMessage") or "",
+                "player_url": player_url,
+                "report_route": f"/ui-runs/{run.run_key}/report",
+            }
+
+    return {"found": False}
 
 
 class UiCatalogIngest(BaseModel):

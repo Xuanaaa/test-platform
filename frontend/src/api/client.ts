@@ -125,6 +125,29 @@ export const api = {
       .then((r) => r.data),
   ingestUiCatalog: (payload: Record<string, any>) =>
     http.post('/ingest/ui-catalog', payload).then((r) => r.data),
+  getActionLabels: () =>
+    http.get<Record<string, { label: string; kind: string; color: string; bg: string; border: string }>>('/ui-cases/action-labels').then((r) => r.data),
+  getLatestCaseReplay: (params: {
+    project_id?: string
+    repo_key?: string
+    case_name: string
+    file_path?: string
+  }) =>
+    http
+      .get<{
+        found: boolean
+        run_key?: string
+        report_name?: string
+        branch?: string
+        env_name?: string
+        status?: string
+        duration_ms?: number
+        executed_at?: string
+        failure_message?: string
+        player_url?: string
+        report_route?: string
+      }>('/ui-cases/latest-replay', { params })
+      .then((r) => r.data),
 
   // Dashboard, Metrics & Telemetry
   getDashboardOverview: (projectId?: string, versionId?: string) =>

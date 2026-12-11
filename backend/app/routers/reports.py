@@ -30,6 +30,16 @@ def serve_midscene_player(run_key: str):
     return FileResponse(player, media_type="text/html; charset=utf-8")
 
 
+@router.get("/reports/{run_key}/action-labels.json")
+@router.get("/reports/{run_key}/midscene-player/action-labels.json")
+def serve_action_labels(run_key: str):
+    """Serve the single canonical Midscene/Playwright action-to-Chinese mapping."""
+    labels = VIEWER_DIR / "action-labels.json"
+    if not labels.is_file():
+        return JSONResponse(content={})
+    return FileResponse(labels, media_type="application/json; charset=utf-8")
+
+
 @router.get("/reports/{run_key}/midscene-allure-bridge.js")
 def serve_bridge_stub(run_key: str):
     """Serve optional Allure bridge script cleanly without 404 in pure-JSON mode."""

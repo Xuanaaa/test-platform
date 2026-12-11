@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Button, Space, Spin, Tag, Typography } from 'antd'
+import { Badge, Button, Space, Spin, Tag, Typography } from 'antd'
 import { ArrowLeftOutlined, ExportOutlined } from '@ant-design/icons'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api/client'
@@ -13,18 +13,38 @@ export const UiReportDetailPage: React.FC = () => {
 
   useEffect(() => {
     if (!runKey) return
+    let active = true
+    const fetchRun = () => {
+      api.getUiRunByKey(runKey).then((data) => {
+        if (active) setRun(data)
+      })
+    }
     setLoading(true)
     api
       .getUiRunByKey(runKey)
-      .then(setRun)
-      .finally(() => setLoading(false))
+      .then((data) => {
+        if (active) setRun(data)
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    const timer = window.setInterval(() => {
+      fetchRun()
+    }, 2500)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
   }, [runKey])
 
   const reportSrc = run?.report_url || `/reports/${runKey}/index.html`
+  const isRunning = run?.status === 'RUNNING'
+  const completedCount = run?.summary_json?.completedCount ?? (run ? run.passed_count + run.failed_count : 0)
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 56px)' }}>
-      {/* Slim formal report breadcrumb header */}
+      {/* Slim formal plan/report breadcrumb header */}
       <div
         style={{
           height: 48,
@@ -37,24 +57,32 @@ export const UiReportDetailPage: React.FC = () => {
           flex: '0 0 48px',
         }}
       >
-        <Space size={12}>
+        <Space size={10} wrap>
           <Button
             size="small"
             icon={<ArrowLeftOutlined />}
             onClick={() => navigate('/ui-runs')}
           >
-            返回执行记录
+            返回执行计划
           </Button>
           <Typography.Text type="secondary">/</Typography.Text>
           <Typography.Text strong>
-            {run?.summary_json?.reportName || `执行报告 #${runKey}`}
+            {run?.summary_json?.reportName || `执行计划 #${runKey}`}
           </Typography.Text>
-          <Tag>{runKey}</Tag>
+          <Tag style={{ margin: 0 }}>{runKey}</Tag>
           {run && (
             <>
-              <Tag color={run.status === 'PASSED' ? 'green' : 'red'}>{run.status}</Tag>
-              <Tag color="blue">
-                通过率 {run.pass_rate}% ({run.passed_count}/{run.total_count})
+              {isRunning ? (
+                <Tag color="processing" style={{ margin: 0 }}>
+                  <Badge status="processing" /> 执行中 · {completedCount}/{run.total_count}
+                </Tag>
+              ) : (
+                <Tag color={run.status === 'PASSED' ? 'green' : 'red'} style={{ margin: 0 }}>
+                  {run.status === 'PASSED' ? '通过' : '失败'}
+                </Tag>
+              )}
+              <Tag color="blue" style={{ margin: 0 }}>
+                通过率 {run.pass_rate}% ({run.passed_count}/{isRunning ? completedCount : run.total_count})
               </Tag>
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                 分支 {run.branch} · 环境 {run.env_name}
@@ -73,16 +101,16 @@ export const UiReportDetailPage: React.FC = () => {
         </Button>
       </div>
 
-      {/* Seamless embedded official single-page E2E report UI */}
+      {/* Seamless embedded official single-page E2E report UI (supports live running + finished) */}
       <div style={{ flex: 1, minHeight: 0, position: 'relative', background: '#f5f7fa' }}>
         {loading && (
           <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', zIndex: 2 }}>
-            <Spin size="large" tip="正在加载报告视图…" />
+            <Spin size="large" />
           </div>
         )}
         <iframe
           src={reportSrc}
-          title={`E2E Report ${runKey}`}
+          title={`E2E Plan ${runKey}`}
           style={{
             width: '100%',
             height: '100%',

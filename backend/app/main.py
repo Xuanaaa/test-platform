@@ -6,7 +6,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
 from app.database import Base, SessionLocal, engine
-from app.routers import artifacts, ingest, meta, metrics, process_metrics, reports, ui_cases, ui_runs
+from app.routers import artifacts, execution_plans, ingest, meta, metrics, process_metrics, reports, ui_cases, ui_runs
 from app.services.seed import seed_demo_data
 
 
@@ -50,6 +50,7 @@ app.include_router(ingest.router)
 app.include_router(reports.router)
 app.include_router(ui_cases.router)
 app.include_router(process_metrics.router)
+app.include_router(execution_plans.router)
 
 
 @app.get("/health")

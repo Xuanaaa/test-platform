@@ -36,6 +36,7 @@ from app.schemas import (
 from app.services.markdown_slicer import sha256_text, slice_markdown
 from app.services.metric_engine import recompute_project_metrics
 from app.services.report_materializer import materialize_ui_report
+from app.routers.execution_plans import build_smart_plan_name
 
 router = APIRouter(prefix="/api/v1/ingest", tags=["External Ingest OpenAPI"])
 
@@ -321,7 +322,16 @@ def ingest_ui_run(payload: UiRunIngest, db: Session = Depends(get_db)):
         if repo:
             repo_id = repo.id
 
-    report_name = payload.report_name or f"{payload.repo_key or payload.project_key} 自动化报告 #{payload.run_key}"
+    modules_in = list({c.module_name for c in payload.case_records if c.module_name})
+    if not modules_in and payload.replay_index:
+        modules_in = list({str(v.get("module", "")) for v in payload.replay_index.values() if v.get("module")})
+    report_name = build_smart_plan_name(
+        explicit_name=payload.report_name,
+        repo_key=payload.repo_key or payload.project_key,
+        branch=payload.branch,
+        trigger_type=payload.trigger_type,
+        modules=modules_in,
+    )
     final_summary = materialize_ui_report(
         run_key=payload.run_key,
         report_name=report_name,

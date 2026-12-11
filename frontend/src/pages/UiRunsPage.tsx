@@ -3,23 +3,24 @@ import {
   Badge,
   Button,
   Card,
-  Col,
   Drawer,
   Input,
   message,
   Progress,
-  Row,
+  Segmented,
   Select,
   Space,
-  Statistic,
   Table,
   Tag,
+  Tooltip,
   Typography,
 } from 'antd'
 import {
   CloudUploadOutlined,
   EyeOutlined,
+  PlayCircleOutlined,
   ReloadOutlined,
+  ThunderboltOutlined,
 } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
@@ -35,10 +36,8 @@ const buildSampleJson = (projectKey: string) =>
   JSON.stringify(
     {
       project_key: projectKey || 'mall-trade',
-      version_name: 'v2.4.0',
       repo_key: 'mall-e2e',
       run_key: `json-run-${new Date().toISOString().slice(11, 19).replace(/:/g, '')}`,
-      report_name: '商城核心链路 JSON 上报回归报告',
       branch: 'release/2.4',
       plan_key: 'nightly-regression',
       trigger_type: 'API',
@@ -62,65 +61,6 @@ const buildSampleJson = (projectKey: string) =>
               time_offset: '00:02.2',
               changed: false,
             },
-            {
-              index: 2,
-              title: '点击提交订单按钮',
-              action: "click locator('#submit-order-btn')",
-              status: 'PASSED',
-              duration_ms: 4200,
-              time_offset: '00:06.4',
-              changed: true,
-              expected_value: '确认提交订单',
-              actual_value: '立即提交订单',
-            },
-          ],
-        },
-        {
-          case_name: '商城工单审核 - 异常待审核数量断言失败',
-          module_name: 'mall',
-          engine_type: 'YAML',
-          status: 'FAILED',
-          duration_ms: 14200,
-          error_category: '业务断言失败',
-          error_message: 'Expected: 待审核工单数 0, Received: 1（TK-2026-08 仍处于待审核状态）',
-          step_snapshots: [
-            {
-              index: 1,
-              title: '筛选待审核工单列表',
-              action: 'aiAct: 筛选状态为待审核的工单',
-              status: 'PASSED',
-              duration_ms: 5400,
-              time_offset: '00:05.4',
-              changed: false,
-            },
-            {
-              index: 2,
-              title: '断言剩余待审核工单数为 0',
-              action: 'aiAssert: 待审核工单数量等于 0',
-              status: 'FAILED',
-              duration_ms: 8800,
-              time_offset: '00:14.2',
-              changed: false,
-              error: '实际页面显示剩余 1 条待审核工单（TK-2026-08）',
-            },
-          ],
-        },
-        {
-          case_name: '商品检索与加购 - 搜索企业版商品加入购物车',
-          module_name: 'inventory',
-          engine_type: 'PW',
-          status: 'PASSED',
-          duration_ms: 7800,
-          step_snapshots: [
-            {
-              index: 1,
-              title: '搜索关键字并加入购物车',
-              action: 'test.step: searchAndAddToCart',
-              status: 'PASSED',
-              duration_ms: 7800,
-              time_offset: '00:07.8',
-              changed: false,
-            },
           ],
         },
       ],
@@ -134,18 +74,20 @@ export const UiRunsPage: React.FC<Props> = ({ projectId, projectKey, versionId }
   const [runs, setRuns] = useState<UiExecutionRun[]>([])
   const [loading, setLoading] = useState(false)
   const [keyword, setKeyword] = useState('')
-  const [statusFilter, setStatusFilter] = useState<string | undefined>()
+  const [statusFilter, setStatusFilter] = useState<string>('ALL')
+  const [triggerFilter, setTriggerFilter] = useState<string | undefined>()
   const [ingestOpen, setIngestOpen] = useState(false)
   const [jsonText, setJsonText] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [simulating, setSimulating] = useState(false)
 
-  const loadRuns = async () => {
-    setLoading(true)
+  const loadRuns = async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       const list = await api.listUiRuns(projectId, versionId)
       setRuns(list)
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }
 
@@ -153,10 +95,31 @@ export const UiRunsPage: React.FC<Props> = ({ projectId, projectKey, versionId }
     loadRuns()
   }, [projectId, versionId])
 
+  // Auto-poll every 2.5s whenever any execution plan is currently RUNNING
+  const hasRunningPlan = useMemo(() => runs.some((r) => r.status === 'RUNNING'), [runs])
+  useEffect(() => {
+    if (!hasRunningPlan) return
+    const timer = window.setInterval(() => loadRuns(true), 2500)
+    return () => window.clearInterval(timer)
+  }, [hasRunningPlan, projectId, versionId])
+
+  const counts = useMemo(() => {
+    let running = 0
+    let passed = 0
+    let failed = 0
+    runs.forEach((r) => {
+      if (r.status === 'RUNNING') running += 1
+      else if (r.status === 'PASSED') passed += 1
+      else failed += 1
+    })
+    return { all: runs.length, running, passed, failed }
+  }, [runs])
+
   const filteredRuns = useMemo(() => {
     const kw = keyword.trim().toLowerCase()
-    return runs.filter((r) => {
-      if (statusFilter && r.status !== statusFilter) return false
+    const list = runs.filter((r) => {
+      if (statusFilter !== 'ALL' && r.status !== statusFilter) return false
+      if (triggerFilter && r.trigger_type !== triggerFilter) return false
       if (!kw) return true
       const rName = String(r.summary_json?.reportName || '').toLowerCase()
       return (
@@ -166,16 +129,27 @@ export const UiRunsPage: React.FC<Props> = ({ projectId, projectKey, versionId }
         r.plan_key.toLowerCase().includes(kw)
       )
     })
-  }, [runs, keyword, statusFilter])
+    // Pin RUNNING plans to the very top
+    return [...list].sort((a, b) => {
+      if (a.status === 'RUNNING' && b.status !== 'RUNNING') return -1
+      if (b.status === 'RUNNING' && a.status !== 'RUNNING') return 1
+      return 0
+    })
+  }, [runs, keyword, statusFilter, triggerFilter])
 
-  const stats = useMemo(() => {
-    const totalRuns = runs.length
-    const totalCases = runs.reduce((acc, r) => acc + r.total_count, 0)
-    const passedCases = runs.reduce((acc, r) => acc + r.passed_count, 0)
-    const failedRuns = runs.filter((r) => r.status !== 'PASSED').length
-    const avgPassRate = totalCases ? +((passedCases / totalCases) * 100).toFixed(1) : 0
-    return { totalRuns, totalCases, avgPassRate, failedRuns }
-  }, [runs])
+  const handleSimulateLive = async () => {
+    setSimulating(true)
+    try {
+      const res = await api.simulateLivePlan(projectKey || 'mall-trade')
+      message.success(`已发起实时并行执行计划：${res.plan_name}`)
+      setStatusFilter('ALL')
+      await loadRuns(true)
+    } catch (err: any) {
+      message.error(err?.response?.data?.detail || '发起模拟执行失败')
+    } finally {
+      setSimulating(false)
+    }
+  }
 
   const handleIngest = async () => {
     let parsed: Record<string, any>
@@ -200,142 +174,202 @@ export const UiRunsPage: React.FC<Props> = ({ projectId, projectKey, versionId }
   }
 
   return (
-    <div>
-      {/* Clean summary metrics strip */}
-      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
-        <Col xs={12} md={6}>
-          <Card size="small">
-            <Statistic title="执行批次总数" value={stats.totalRuns} suffix="次" />
-          </Card>
-        </Col>
-        <Col xs={12} md={6}>
-          <Card size="small">
-            <Statistic
-              title="累计平均通过率"
-              value={stats.avgPassRate}
-              suffix="%"
-              valueStyle={{ color: stats.avgPassRate >= 85 ? '#389e0d' : '#d48806' }}
-            />
-          </Card>
-        </Col>
-        <Col xs={12} md={6}>
-          <Card size="small">
-            <Statistic title="累计执行用例" value={stats.totalCases} suffix="条" />
-          </Card>
-        </Col>
-        <Col xs={12} md={6}>
-          <Card size="small">
-            <Statistic
-              title="存在失败批次"
-              value={stats.failedRuns}
-              suffix="次"
-              valueStyle={{ color: stats.failedRuns > 0 ? '#cf1322' : '#389e0d' }}
-            />
-          </Card>
-        </Col>
-      </Row>
-
-      {/* Formal execution records table */}
-      <Card
-        title="UI 自动化执行记录"
-        extra={
-          <Space>
-            <Button icon={<ReloadOutlined />} onClick={loadRuns}>
-              刷新
-            </Button>
-            <Button
-              type="primary"
-              icon={<CloudUploadOutlined />}
-              onClick={() => {
-                setJsonText(buildSampleJson(projectKey || 'mall-trade'))
-                setIngestOpen(true)
-              }}
-            >
-              JSON 上报调试
-            </Button>
-          </Space>
-        }
+    <Card
+      title={
+        <Space size={10}>
+          <span>UI 自动化执行计划</span>
+          {counts.running > 0 && (
+            <Tag color="processing" style={{ margin: 0 }}>
+              <Badge status="processing" /> {counts.running} 个计划执行中
+            </Tag>
+          )}
+        </Space>
+      }
+      extra={
+        <Space>
+          <Button icon={<ReloadOutlined />} onClick={() => loadRuns()}>
+            刷新
+          </Button>
+          <Button
+            icon={<CloudUploadOutlined />}
+            onClick={() => {
+              setJsonText(buildSampleJson(projectKey || 'mall-trade'))
+              setIngestOpen(true)
+            }}
+          >
+            JSON 上报
+          </Button>
+          <Button
+            type="primary"
+            icon={<ThunderboltOutlined />}
+            loading={simulating}
+            onClick={handleSimulateLive}
+          >
+            模拟实时并行执行
+          </Button>
+        </Space>
+      }
+    >
+      {/* Unified Filter Toolbar */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 10,
+          marginBottom: 14,
+        }}
       >
-        <Space wrap style={{ marginBottom: 16 }}>
+        <Space wrap>
+          <Segmented
+            value={statusFilter}
+            onChange={(v) => setStatusFilter(String(v))}
+            options={[
+              { label: `全部 (${counts.all})`, value: 'ALL' },
+              {
+                label: (
+                  <Space size={4}>
+                    {counts.running > 0 && <Badge status="processing" />}
+                    <span>执行中 ({counts.running})</span>
+                  </Space>
+                ),
+                value: 'RUNNING',
+              },
+              { label: `通过 (${counts.passed})`, value: 'PASSED' },
+              { label: `失败 (${counts.failed})`, value: 'FAILED' },
+            ]}
+          />
           <Input.Search
             allowClear
-            placeholder="搜索 Run Key / 报告名称 / 分支"
-            style={{ width: 280 }}
+            placeholder="搜索计划名 / Run Key / 分支…"
+            style={{ width: 240 }}
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
           />
           <Select
             allowClear
-            placeholder="执行状态"
-            style={{ width: 140 }}
-            value={statusFilter}
-            onChange={setStatusFilter}
+            placeholder="触发方式"
+            style={{ width: 120 }}
+            value={triggerFilter}
+            onChange={setTriggerFilter}
             options={[
-              { value: 'PASSED', label: '全部通过' },
-              { value: 'FAILED', label: '存在失败' },
+              { value: 'CI', label: 'CI 触发' },
+              { value: 'MANUAL', label: '手动触发' },
+              { value: 'API', label: 'API 上报' },
+              { value: 'SCHEDULE', label: '定时任务' },
             ]}
           />
         </Space>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {hasRunningPlan ? '检测到运行中计划，页面每 2.5 秒自动同步进度' : '点击任意执行计划查看用例范围、实时进度与回放报告'}
+        </Typography.Text>
+      </div>
 
-        <Table<UiExecutionRun>
-          rowKey="id"
-          loading={loading}
-          dataSource={filteredRuns}
-          pagination={{ pageSize: 10, showTotal: (t) => `共 ${t} 条执行记录` }}
-          columns={[
-            {
-              title: '报告名称 / 执行批次',
-              render: (_, r) => (
+      <Table<UiExecutionRun>
+        rowKey="id"
+        size="middle"
+        loading={loading}
+        dataSource={filteredRuns}
+        pagination={{ pageSize: 12, showTotal: (t) => `共 ${t} 条执行计划` }}
+        columns={[
+          {
+            title: '执行计划 / 批次',
+            render: (_, r) => {
+              const isRunning = r.status === 'RUNNING'
+              const runningCases: any[] = r.summary_json?.runningCases || []
+              return (
                 <div>
-                  <a
-                    style={{ fontWeight: 600, fontSize: 14 }}
-                    onClick={() => navigate(`/ui-runs/${r.run_key}/report`)}
-                  >
-                    {r.summary_json?.reportName || `UI 自动化报告 #${r.run_key}`}
-                  </a>
-                  <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
-                    <code>{r.run_key}</code> · 计划 {r.plan_key}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <a
+                      style={{ fontWeight: 600, fontSize: 13.5 }}
+                      onClick={() => navigate(`/ui-runs/${r.run_key}/report`)}
+                    >
+                      {r.summary_json?.reportName || `执行计划 #${r.run_key}`}
+                    </a>
                   </div>
+                  <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
+                    <code>{r.run_key}</code> · {r.branch} · {r.env_name} · {r.trigger_type}
+                  </div>
+                  {isRunning && runningCases.length > 0 && (
+                    <Tooltip
+                      title={runningCases
+                        .map((c) => `${c.workerId ? `[${c.workerId}] ` : ''}${c.name}`)
+                        .join(' | ')}
+                    >
+                      <div
+                        style={{
+                          marginTop: 4,
+                          fontSize: 11.5,
+                          color: '#0958d9',
+                          background: '#eff6ff',
+                          border: '1px solid #bae0ff',
+                          borderRadius: 5,
+                          padding: '2px 8px',
+                          display: 'inline-block',
+                          maxWidth: 420,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        ⚡ 并行执行 ({runningCases.length})：
+                        {runningCases.map((c) => c.name).join('、')}
+                      </div>
+                    </Tooltip>
+                  )}
                 </div>
-              ),
+              )
             },
-            {
-              title: '分支 / 环境',
-              render: (_, r) => (
-                <Space direction="vertical" size={2}>
-                  <Tag style={{ margin: 0 }}>{r.branch}</Tag>
-                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                    {r.env_name} · {r.trigger_type}
-                  </Typography.Text>
+          },
+          {
+            title: '用例范围',
+            width: 190,
+            render: (_, r) => {
+              const mods = Object.keys(r.summary_json?.byModule || {})
+              if (!mods.length) return <Typography.Text type="secondary">-</Typography.Text>
+              return (
+                <Space size={4} wrap>
+                  {mods.slice(0, 3).map((m) => (
+                    <Tag key={m} style={{ margin: 0, fontSize: 11 }}>
+                      {m}
+                    </Tag>
+                  ))}
+                  {mods.length > 3 && (
+                    <Tag style={{ margin: 0, fontSize: 11 }}>+{mods.length - 3}</Tag>
+                  )}
                 </Space>
-              ),
+              )
             },
-            {
-              title: '双引擎分布',
-              render: (_, r) => {
-                const eng = r.summary_json?.byEngine || {}
-                const keys = Object.keys(eng)
-                if (!keys.length) return <Typography.Text type="secondary">-</Typography.Text>
+          },
+          {
+            title: '执行进度 / 通过率',
+            width: 200,
+            render: (_, r) => {
+              const isRunning = r.status === 'RUNNING'
+              if (isRunning) {
+                const done = r.summary_json?.completedCount ?? r.passed_count + r.failed_count
+                const pct = r.total_count ? Math.round((done / r.total_count) * 100) : 0
                 return (
-                  <Space size={4} wrap>
-                    {keys.map((k) => (
-                      <Tag key={k} color={k.includes('yaml') ? 'purple' : 'blue'}>
-                        {k.includes('yaml') ? 'YAML' : 'PW'} {eng[k].passed}/{eng[k].total}
-                      </Tag>
-                    ))}
-                  </Space>
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+                      <span style={{ color: '#1677ff', fontWeight: 600 }}>进度 {pct}%</span>
+                      <span style={{ color: '#64748b' }}>
+                        {done}/{r.total_count} (通过 {r.passed_count} · 失败 {r.failed_count})
+                      </span>
+                    </div>
+                    <Progress percent={pct} size="small" status="active" showInfo={false} />
+                  </div>
                 )
-              },
-            },
-            {
-              title: '通过率',
-              width: 170,
-              render: (_, r) => (
+              }
+              return (
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
-                    <strong>{r.pass_rate}%</strong>
+                    <strong style={{ color: r.failed_count > 0 ? '#cf1322' : '#389e0d' }}>
+                      {r.pass_rate}%
+                    </strong>
                     <span style={{ color: '#64748b' }}>
-                      {r.passed_count}/{r.total_count}
+                      {r.passed_count}/{r.total_count} 通过
                     </span>
                   </div>
                   <Progress
@@ -345,36 +379,49 @@ export const UiRunsPage: React.FC<Props> = ({ projectId, projectKey, versionId }
                     strokeColor={r.failed_count > 0 ? '#ff4d4f' : '#52c41a'}
                   />
                 </div>
+              )
+            },
+          },
+          {
+            title: '状态',
+            width: 96,
+            dataIndex: 'status',
+            render: (v) =>
+              v === 'RUNNING' ? (
+                <Badge status="processing" text="执行中" />
+              ) : v === 'PASSED' ? (
+                <Badge status="success" text="通过" />
+              ) : (
+                <Badge status="error" text="失败" />
               ),
-            },
-            {
-              title: '状态',
-              width: 100,
-              dataIndex: 'status',
-              render: (v) => (
-                <Badge
-                  status={v === 'PASSED' ? 'success' : 'error'}
-                  text={v === 'PASSED' ? '通过' : '失败'}
-                />
-              ),
-            },
-            {
-              title: '耗时',
-              width: 90,
-              dataIndex: 'duration_ms',
-              render: (v) => `${(v / 1000).toFixed(1)}s`,
-            },
-            {
-              title: '执行时间',
-              width: 165,
-              dataIndex: 'started_at',
-              render: (v: string) => v.replace('T', ' ').slice(0, 19),
-            },
-            {
-              title: '操作',
-              width: 110,
-              fixed: 'right',
-              render: (_, r) => (
+          },
+          {
+            title: '耗时',
+            width: 85,
+            dataIndex: 'duration_ms',
+            render: (v) => (v < 1000 ? `${v}ms` : `${(v / 1000).toFixed(1)}s`),
+          },
+          {
+            title: '开始时间',
+            width: 155,
+            dataIndex: 'started_at',
+            render: (v: string) => v.replace('T', ' ').slice(0, 19),
+          },
+          {
+            title: '操作',
+            width: 115,
+            fixed: 'right',
+            render: (_, r) =>
+              r.status === 'RUNNING' ? (
+                <Button
+                  type="primary"
+                  size="small"
+                  icon={<PlayCircleOutlined />}
+                  onClick={() => navigate(`/ui-runs/${r.run_key}/report`)}
+                >
+                  实时查看
+                </Button>
+              ) : (
                 <Button
                   type="link"
                   size="small"
@@ -384,35 +431,34 @@ export const UiRunsPage: React.FC<Props> = ({ projectId, projectKey, versionId }
                   查看报告
                 </Button>
               ),
-            },
-          ]}
-        />
-      </Card>
+          },
+        ]}
+      />
 
       {/* JSON Report Ingest Drawer */}
       <Drawer
         open={ingestOpen}
         onClose={() => setIngestOpen(false)}
-        width={680}
+        size="large"
         title="上报 UI 自动化报告（JSON OpenAPI 联调）"
         extra={
           <Button type="primary" loading={submitting} onClick={handleIngest}>
-            提交上报并预览报告
+            提交上报并预览
           </Button>
         }
       >
         <Typography.Paragraph type="secondary" style={{ fontSize: 13 }}>
-          调用接口 <code>POST /api/v1/ingest/ui-runs</code>。上报后后端自动入库 MySQL 并生成标准{' '}
-          <code>widgets/summary.json</code>、<code>replay-index.json</code> 与{' '}
-          <code>replay-data/*.json</code>，提交后立即跳转到嵌入式报告页预览。
+          调用 <code>POST /api/v1/ingest/ui-runs</code>（离线整包上报）或实时生命周期接口{' '}
+          <code>/ingest/ui-runs/start → case-status → finish</code>。未指定 <code>report_name</code>{' '}
+          时后端按分支、仓库与覆盖模块自动生成可读计划名。
         </Typography.Paragraph>
         <Input.TextArea
-          rows={24}
+          rows={22}
           value={jsonText}
           onChange={(e) => setJsonText(e.target.value)}
           style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 12 }}
         />
       </Drawer>
-    </div>
+    </Card>
   )
 }

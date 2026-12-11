@@ -22,7 +22,7 @@ const { Header, Sider, Content } = Layout
 
 const PAGE_TITLES: Record<string, string> = {
   '/ui-cases': 'UI 自动化 · 仓库用例目录与可视化',
-  '/ui-runs': 'UI 自动化 · 执行记录与报告',
+  '/ui-runs': 'UI 自动化 · 执行计划与报告',
   '/dashboard': '质量度量 · UI 自动化质量大盘',
   '/process-records': '质量度量 · 过程明细与归因标注',
   '/settings': '项目配置 · 自动化仓库与环境变量',
@@ -106,7 +106,7 @@ const AppShell: React.FC = () => {
               label: 'UI 自动化',
               children: [
                 { key: '/ui-cases', icon: <ProfileOutlined />, label: '用例目录' },
-                { key: '/ui-runs', icon: <PlaySquareOutlined />, label: '执行报告' },
+                { key: '/ui-runs', icon: <PlaySquareOutlined />, label: '执行计划' },
               ],
             },
             {

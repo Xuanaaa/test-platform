@@ -1123,6 +1123,26 @@
       .summary-pane { overflow-y: auto; height: auto; }
     }
   </style>
+  <style>
+    /* Live execution plan states (running / pending) */
+    @keyframes spinLive { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    @keyframes pulseLive { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+    .st-dot.running { background: #e6f4ff !important; color: #1677ff !important; border: 1.5px solid #69b1ff !important; animation: spinLive 1.1s linear infinite; }
+    .st-dot.pending { background: #f1f5f9 !important; color: #94a3b8 !important; border: 1px solid #cbd5e1 !important; }
+    .case-leaf.is-running { background: #f0f7ff !important; border-color: #91caff !important; }
+    .case-leaf.is-pending { opacity: 0.65; cursor: default !important; }
+    .tag.running { background: #e6f4ff; color: #0958d9; border: 1px solid #91caff; }
+    .tag.pending { background: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0; }
+    .live-plan-bar {
+      display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      padding: 8px 14px; margin-bottom: 10px; border-radius: 9px;
+      background: linear-gradient(90deg, #eff6ff, #f8fafc); border: 1px solid #91caff; font-size: 12px;
+    }
+    .live-plan-bar.visible { display: flex; }
+    .live-dot { width: 8px; height: 8px; border-radius: 99px; background: #1677ff; display: inline-block; animation: pulseLive 1.2s ease-in-out infinite; margin-right: 6px; }
+    .live-progress-track { width: 140px; height: 7px; border-radius: 99px; background: #dbeafe; overflow: hidden; display: inline-block; vertical-align: middle; margin: 0 8px; }
+    .live-progress-fill { height: 100%; background: #1677ff; transition: width 0.3s ease; }
+  </style>
   <script src="./midscene-allure-bridge.js" defer></script>
 </head>
 <body>
@@ -1733,6 +1753,8 @@
 
             for (const entry of items) {
               const fail = isFailStatus(entry.status);
+              const isRunning = entry.status === 'running';
+              const isPending = entry.status === 'pending';
               const changed = entry.changedCount > 0;
               const trans = state.runDiff?.transitionsByTestId.get(entry.testId);
               const btn = document.createElement('button');
@@ -1742,9 +1764,11 @@
                 'case-leaf' +
                 (state.activeDrawerTestId === entry.testId ? ' active' : '') +
                 (fail ? ' is-failed' : '') +
+                (isRunning ? ' is-running' : '') +
+                (isPending ? ' is-pending' : '') +
                 (changed ? ' is-changed' : '');
 
-              const glyph = fail ? '✕' : entry.status === 'passed' ? '✓' : '−';
+              const glyph = fail ? '✕' : isRunning ? '◌' : isPending ? '◷' : entry.status === 'passed' ? '✓' : '−';
               const engCls = entry.engine === 'midscene-yaml' ? 'yaml' : 'pw';
               const engLbl = entry.engine === 'midscene-yaml' ? 'YAML' : 'PW';
 
@@ -1755,23 +1779,30 @@
                 `<div class="leaf-title" title="${esc(entry.name)}">${esc(entry.name)}</div>` +
                 `<div class="leaf-sub">` +
                 (entry.owner ? `<span>@${esc(entry.owner)}</span>` : '') +
+                (isRunning && entry.workerId ? `<span style="color:#1677ff;font-weight:600">${esc(entry.workerId)}</span>` : '') +
                 (entry.stepsCount ? `<span>${entry.stepsCount} 步</span>` : '') +
                 `</div>` +
                 `</div>` +
                 `</div>` +
                 `<div class="leaf-right">` +
-                (trans === 'new-fail'
-                  ? '<span class="tag new-fail">新增失败</span>'
-                  : fail
-                    ? '<span class="tag fail">失败</span>'
-                    : '') +
+                (isRunning
+                  ? '<span class="tag running">执行中</span>'
+                  : isPending
+                    ? '<span class="tag pending">排队中</span>'
+                    : trans === 'new-fail'
+                      ? '<span class="tag new-fail">新增失败</span>'
+                      : fail
+                        ? '<span class="tag fail">失败</span>'
+                        : '') +
                 (trans === 'fixed' ? '<span class="tag fixed">已修复</span>' : '') +
                 (changed ? '<span class="tag warn">变更</span>' : '') +
                 `<span class="tag ${engCls}">${engLbl}</span>` +
-                `<span class="leaf-dur">${fmtMs(entry.durationMs)}</span>` +
+                `<span class="leaf-dur">${isRunning || isPending ? '-' : fmtMs(entry.durationMs)}</span>` +
                 `</div>`;
 
-              btn.addEventListener('click', () => openDrawer(entry));
+              if (!isRunning && !isPending) {
+                btn.addEventListener('click', () => openDrawer(entry));
+              }
               casesWrap.appendChild(btn);
             }
 
@@ -2138,6 +2169,73 @@
         }
       });
 
+      /* ================= LIVE POLLING SUPPORT ================= */
+      let livePollTimer = null;
+      function renderLiveBanner() {
+        const rightPane = document.querySelector('.right-pane') || document.querySelector('.summary-pane');
+        if (!rightPane) return;
+        let bar = document.getElementById('livePlanBanner');
+        if (!bar) {
+          bar = document.createElement('div');
+          bar.id = 'livePlanBanner';
+          bar.className = 'live-plan-bar';
+          rightPane.insertBefore(bar, rightPane.firstChild);
+        }
+        const s = state.summary || {};
+        if (s.runStatus !== 'running') {
+          bar.classList.remove('visible');
+          return;
+        }
+        const stat = s.statistic || {};
+        const total = stat.total || state.entries.length || 0;
+        const done = s.completedCount != null ? s.completedCount : (stat.passed || 0) + (stat.failed || 0) + (stat.skipped || 0);
+        const pct = total ? Math.round((done / total) * 100) : 0;
+        const runningList = Array.isArray(s.runningCases) ? s.runningCases : state.entries.filter((e) => e.status === 'running');
+        const runningText = runningList.length
+          ? runningList.map((r) => `${r.workerId ? '[' + r.workerId + '] ' : ''}${r.name}`).join('  |  ')
+          : '正在调度执行节点…';
+
+        bar.classList.add('visible');
+        bar.innerHTML =
+          `<div style="display:flex;align-items:center;gap:4px;font-weight:600;color:#0958d9">` +
+          `<span class="live-dot"></span>执行计划运行中 · 进度 ${done}/${total} (${pct}%)` +
+          `<span class="live-progress-track"><span class="live-progress-fill" style="width:${pct}%"></span></span>` +
+          `<span style="font-weight:400;color:#475569">已完成用例可直接点击左侧查看回放</span>` +
+          `</div>` +
+          `<div style="width:100%;color:#1e40af;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(runningText)}">` +
+          `⚡ 当前并行执行 (${runningList.length})：${esc(runningText)}` +
+          `</div>`;
+      }
+
+      async function refreshLiveData() {
+        try {
+          const [sumRes, idxRes] = await Promise.all([
+            fetch('./widgets/summary.json', { cache: 'no-store' }),
+            fetch('./replay-index.json', { cache: 'no-store' }),
+          ]);
+          if (!sumRes.ok || !idxRes.ok) return;
+          state.summary = await sumRes.json();
+          const idxMap = await idxRes.json();
+          state.entries = Object.values(idxMap);
+          state.entries.sort((a, b) => {
+            const rank = (x) =>
+              x.status === 'running' ? 0 : isFailStatus(x.status) ? 1 : x.changedCount > 0 ? 2 : x.status === 'pending' ? 4 : 3;
+            return rank(a) - rank(b);
+          });
+          state.runDiff = computeRunDiff();
+          state.modules = computeModules();
+          renderLiveBanner();
+          renderOverviewAndDiff();
+          renderTree();
+          renderFocusCard();
+          renderModuleCard();
+          if (state.summary?.runStatus !== 'running' && livePollTimer) {
+            clearInterval(livePollTimer);
+            livePollTimer = null;
+          }
+        } catch {}
+      }
+
       /* ================= BOOT ================= */
       async function boot() {
         try {
@@ -2150,7 +2248,8 @@
           const idxMap = idxRes.ok ? await idxRes.json() : {};
           state.entries = Object.values(idxMap);
           state.entries.sort((a, b) => {
-            const rank = (x) => (isFailStatus(x.status) ? 0 : x.changedCount > 0 ? 1 : 2);
+            const rank = (x) =>
+              x.status === 'running' ? 0 : isFailStatus(x.status) ? 1 : x.changedCount > 0 ? 2 : x.status === 'pending' ? 4 : 3;
             return rank(a) - rank(b);
           });
 
@@ -2167,10 +2266,15 @@
           state.runDiff = computeRunDiff();
           state.modules = computeModules();
 
+          renderLiveBanner();
           renderOverviewAndDiff();
           renderTree();
           renderFocusCard();
           renderModuleCard();
+
+          if (state.summary?.runStatus === 'running' && !livePollTimer) {
+            livePollTimer = setInterval(refreshLiveData, 2000);
+          }
 
           const deepTid = extractHashTestId();
           if (deepTid) {

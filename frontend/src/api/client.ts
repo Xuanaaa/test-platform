@@ -119,6 +119,14 @@ export const api = {
     http.get<UiExecutionRunDetail>(`/ui-runs/by-key/${runKey}`).then((r) => r.data),
   ingestUiRun: (payload: Record<string, any>) =>
     http.post<UiExecutionRun>('/ingest/ui-runs', payload).then((r) => r.data),
+  simulateLivePlan: (projectKey: string) =>
+    http
+      .post<{ run_key: string; plan_name: string; status: string; report_route: string }>(
+        '/ui-runs/simulate-live',
+        null,
+        { params: { project_key: projectKey } },
+      )
+      .then((r) => r.data),
   listUiCaseCatalogs: (projectId?: string) =>
     http
       .get<RepoCatalogBundle[]>('/ui-cases/catalog', { params: { project_id: projectId } })

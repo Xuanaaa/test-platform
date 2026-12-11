@@ -72,7 +72,7 @@ def get_latest_case_replay(
             from urllib.parse import quote
 
             data_url = str(matched["dataUrl"])
-            player_url = f"/reports/{run.run_key}/midscene-player/index.html?data={quote(data_url, safe='/.-_')}&auto-play=0"
+            player_url = f"/reports/{run.run_key}/midscene-player/index.html?data={quote(data_url, safe='/.-_')}&auto-play=0&video-only=1"
             return {
                 "found": True,
                 "run_key": run.run_key,

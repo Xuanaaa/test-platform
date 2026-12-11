@@ -938,6 +938,17 @@
       .diff-compare { grid-template-columns: 1fr; }
     }
   </style>
+  <style>
+    /* Compact 16:9 video-only embed mode (used by Case Catalog preview, reusing the exact same SDK player) */
+    body.video-only { margin: 0; background: #0b1220; overflow: hidden; }
+    body.video-only .shell { padding: 0 !important; max-width: none !important; height: 100vh !important; display: flex !important; flex-direction: column !important; gap: 0 !important; }
+    body.video-only .drawer-header,
+    body.video-only .failure-banner,
+    body.video-only .steps-section { display: none !important; }
+    body.video-only #pane-replay { padding: 0 !important; margin: 0 !important; flex: 1 !important; display: flex !important; flex-direction: column !important; min-height: 0 !important; }
+    body.video-only .video-card { margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; flex: 1 !important; display: flex !important; flex-direction: column !important; min-height: 0 !important; background: #0b1220 !important; }
+    body.video-only .midscene-player-stage { flex: 1 !important; height: 100% !important; min-height: 0 !important; aspect-ratio: auto !important; border-radius: 0 !important; }
+  </style>
 </head>
 <body>
   <div class="shell">
@@ -1206,6 +1217,8 @@
       const allureParam = params.get('allure');
       const autoPlay = params.get('auto-play') === '1';
       const inDrawer = params.get('in-drawer') === '1';
+      const videoOnly = params.get('video-only') === '1';
+      if (videoOnly) document.body.classList.add('video-only');
       const caseIdxParam = Number(params.get('case-index') || '0');
       const caseTotalParam = Number(params.get('case-total') || '0');
 
@@ -1741,6 +1754,25 @@
           ev.actualValue || ev.details?.inputValue || ev.details?.targetUrl || '(无额外值)';
         el.detailL1Step.textContent = item.step.title;
         el.detailActionMeta.textContent = `${getActionLabel(ev.actionType)} (${ev.actionType}) · ${formatMs(ev.durationMs)}`;
+        if (window.parent && window.parent !== window) {
+          try {
+            const l1Index = state.payload && Array.isArray(state.payload.steps)
+              ? state.payload.steps.findIndex((s) => s.id === item.step.id)
+              : -1;
+            window.parent.postMessage(
+              {
+                type: 'midscene-step-change',
+                eventIndex: idx,
+                stepIndex: l1Index,
+                stepTitle: item.step.title || '',
+                eventTitle: ev.title || '',
+                actionType: ev.actionType || '',
+                status: ev.status || 'passed',
+              },
+              '*',
+            );
+          } catch {}
+        }
         el.detailUrl.textContent = ev.url || '-';
         el.inspDetails.textContent = JSON.stringify(ev.details || {}, null, 2);
 
@@ -2302,6 +2334,36 @@
           el.emptyState.textContent = '加载回放数据失败: ' + (err && err.message ? err.message : String(err));
         }
       }
+
+      window.addEventListener('message', (event) => {
+        const msg = event && event.data;
+        if (!msg || msg.type !== 'midscene-jump-step' || !state.flatEvents.length) return;
+        const targetTitle = String(msg.stepTitle || '').trim().toLowerCase();
+        const targetAction = String(msg.stepAction || '').trim().toLowerCase();
+        let foundIdx = -1;
+        if (targetTitle) {
+          foundIdx = state.flatEvents.findIndex((x) => {
+            const st = String(x.step?.title || '').toLowerCase();
+            const et = String(x.event?.title || '').toLowerCase();
+            return st.includes(targetTitle) || targetTitle.includes(st) || et.includes(targetTitle);
+          });
+        }
+        if (foundIdx < 0 && targetAction) {
+          foundIdx = state.flatEvents.findIndex((x) => {
+            const at = String(x.event?.actionType || '').toLowerCase();
+            const st = String(x.step?.title || '').toLowerCase();
+            return at === targetAction || st.includes(targetAction);
+          });
+        }
+        if (foundIdx < 0 && typeof msg.stepIndex === 'number' && state.payload?.steps?.[msg.stepIndex]) {
+          const targetStepId = state.payload.steps[msg.stepIndex].id;
+          foundIdx = state.flatEvents.findIndex((x) => x.step?.id === targetStepId);
+        }
+        if (foundIdx >= 0) {
+          stopPlayback();
+          jumpToStep(foundIdx);
+        }
+      });
 
       boot();
     })();

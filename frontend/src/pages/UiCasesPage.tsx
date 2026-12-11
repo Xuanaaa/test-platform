@@ -10,6 +10,7 @@ import {
   Select,
   Space,
   Spin,
+  Switch,
   Tabs,
   Tag,
   Tooltip,
@@ -24,7 +25,6 @@ import {
   FileTextOutlined,
   FolderOpenOutlined,
   PlayCircleOutlined,
-  PlaySquareOutlined,
   RightOutlined,
   UserOutlined,
 } from '@ant-design/icons'
@@ -69,6 +69,7 @@ interface FolderTreeNode {
 
 function buildFolderTree(repoKey: string, cases: CatalogCase[]): FolderTreeNode[] {
   const rootMap = new Map<string, FolderTreeNode>()
+  const childMaps = new Map<FolderTreeNode, Map<string, FolderTreeNode>>()
 
   const getOrCreate = (
     parentMap: Map<string, FolderTreeNode>,
@@ -84,13 +85,9 @@ function buildFolderTree(repoKey: string, cases: CatalogCase[]): FolderTreeNode[
     return node
   }
 
-  // Keep a lookup of child maps for O(1) tree building
-  const childMaps = new Map<FolderTreeNode, Map<string, FolderTreeNode>>()
-
   for (const c of cases) {
     const rawPath = (c.filePath || '').replace(/\\/g, '/').replace(/^\/+/, '')
     const segments = rawPath.split('/').filter(Boolean)
-    // Drop filename (last segment) and leading 'cases' / 'specs' root directory
     let dirs = segments.length > 1 ? segments.slice(0, -1) : []
     if (dirs.length > 0 && (dirs[0] === 'cases' || dirs[0] === 'specs')) {
       dirs = dirs.slice(1)
@@ -169,20 +166,31 @@ interface ParsedParam {
   k: string
   v: string
   isComplex: boolean
+  arrayItems?: string[]
   pretty?: string
 }
 
-/**
- * Parse flat key=value strings (including nested JSON objects/arrays like query={...}, codes=[...], $={"timeout":180000})
- * without breaking on commas inside braces or brackets.
- */
+/** Format JSON objects cleanly while keeping short primitive arrays on a single line */
+function formatCompactJson(obj: unknown): string {
+  const raw = JSON.stringify(obj, null, 2)
+  return raw.replace(
+    /\[\n(\s+)([^\[\]\{\}]+?)\n\s+\]/g,
+    (_m, _indent, inner) => {
+      const compact = inner
+        .split('\n')
+        .map((s: string) => s.trim())
+        .join(' ')
+      return compact.length <= 90 ? `[${compact}]` : _m
+    },
+  )
+}
+
 function parseStructuredParams(detail?: string): {
   timeoutSec: number | null
   inlineParams: ParsedParam[]
   allParams: ParsedParam[]
 } {
   if (!detail) return { timeoutSec: null, inlineParams: [], allParams: [] }
-  // Split top-level key=value segments respecting {}, [], and quotes
   const parts: string[] = []
   let depth = 0
   let inStr: string | null = null
@@ -209,7 +217,6 @@ function parseStructuredParams(detail?: string): {
     if (ch === '{' || ch === '[') depth++
     else if (ch === '}' || ch === ']') depth = Math.max(0, depth - 1)
     else if ((ch === ',' || ch === ' ') && depth === 0) {
-      // Check if next token looks like a new key=
       const rest = detail.slice(i + 1).trimStart()
       if (/^[\$a-zA-Z0-9_.-]+\s*=/.test(rest)) {
         const seg = detail.slice(start, i).trim().replace(/,$/, '')
@@ -232,14 +239,18 @@ function parseStructuredParams(detail?: string): {
     const v = seg.slice(eqIdx + 1).trim()
     if (!k) continue
 
-    // Extract timeout cleanly from $={"timeout":180000}
     if (k === '$') {
       try {
         const obj = JSON.parse(v)
         if (obj && typeof obj.timeout === 'number') {
           timeoutSec = Math.round(obj.timeout / 1000)
         }
-        allParams.push({ k: '运行选项 ($)', v, isComplex: true, pretty: JSON.stringify(obj, null, 2) })
+        allParams.push({
+          k: '运行选项 ($)',
+          v,
+          isComplex: true,
+          pretty: formatCompactJson(obj),
+        })
         continue
       } catch {
         // fall through
@@ -248,20 +259,33 @@ function parseStructuredParams(detail?: string): {
 
     let isComplex = v.length > 44 || v.startsWith('{') || v.startsWith('[')
     let pretty: string | undefined
-    if (v.startsWith('{') || v.startsWith('[')) {
+    let arrayItems: string[] | undefined
+
+    if (v.startsWith('[') && v.endsWith(']')) {
       try {
         const parsed = JSON.parse(v)
-        pretty = JSON.stringify(parsed, null, 2)
-        // Small 1-2 item string array can still be shown concisely inline
-        if (Array.isArray(parsed) && parsed.length <= 2 && v.length <= 42) {
-          isComplex = false
+        if (Array.isArray(parsed)) {
+          arrayItems = parsed.map((el) =>
+            typeof el === 'string' || typeof el === 'number' || typeof el === 'boolean'
+              ? String(el)
+              : JSON.stringify(el),
+          )
+          // Short 1-2 item arrays can appear inline cleanly
+          isComplex = arrayItems.length > 2 || v.length > 48
         }
+      } catch {
+        // keep raw
+      }
+    } else if (v.startsWith('{') && v.endsWith('}')) {
+      try {
+        const parsed = JSON.parse(v)
+        pretty = formatCompactJson(parsed)
       } catch {
         // keep raw
       }
     }
 
-    const item: ParsedParam = { k, v, isComplex, pretty }
+    const item: ParsedParam = { k, v, isComplex, arrayItems, pretty }
     allParams.push(item)
     if (!isComplex && inlineParams.length < 4) {
       inlineParams.push(item)
@@ -269,6 +293,66 @@ function parseStructuredParams(detail?: string): {
   }
 
   return { timeoutSec, inlineParams, allParams }
+}
+
+/** Compact horizontal chip list for array parameters (never stacks 1 item per vertical line) */
+const CompactArrayValue: React.FC<{ items: string[] }> = ({ items }) => {
+  const [showAll, setShowAll] = useState(false)
+  if (items.length === 0) {
+    return <span style={{ color: '#94a3b8' }}>[]（空数组）</span>
+  }
+  const MAX_VISIBLE = 5
+  const visible = showAll ? items : items.slice(0, MAX_VISIBLE)
+  const hiddenCount = items.length - visible.length
+
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+      {items.length > 1 && (
+        <span
+          style={{
+            fontSize: 11,
+            color: '#64748b',
+            padding: '0 5px',
+            borderRadius: 4,
+            background: '#eef2f6',
+          }}
+        >
+          {items.length} 项
+        </span>
+      )}
+      {visible.map((val, idx) => (
+        <span
+          key={idx}
+          style={{
+            fontSize: 12,
+            padding: '1px 8px',
+            borderRadius: 5,
+            background: '#fff',
+            border: '1px solid #dbe2ea',
+            color: '#0f172a',
+            fontFamily: 'ui-monospace, Menlo, monospace',
+            maxWidth: 420,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+          title={val}
+        >
+          {val}
+        </span>
+      ))}
+      {hiddenCount > 0 && (
+        <a style={{ fontSize: 11.5 }} onClick={() => setShowAll(true)}>
+          +{hiddenCount} 项 ▾
+        </a>
+      )}
+      {showAll && items.length > MAX_VISIBLE && (
+        <a style={{ fontSize: 11.5 }} onClick={() => setShowAll(false)}>
+          收起 ▴
+        </a>
+      )}
+    </div>
+  )
 }
 
 export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
@@ -287,10 +371,14 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
   const [activeTab, setActiveTab] = useState('visual')
   const [highlightLine, setHighlightLine] = useState<number | undefined>()
   const [sourceScope, setSourceScope] = useState<'case' | 'full'>('case')
+  const [followVideo, setFollowVideo] = useState(true)
+  const [playingStepSeq, setPlayingStepSeq] = useState<number | null>(null)
+  const [playingEventTitle, setPlayingEventTitle] = useState<string>('')
   const [ingestOpen, setIngestOpen] = useState(false)
   const [ingestJson, setIngestJson] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const codeContainerRef = useRef<HTMLDivElement | null>(null)
+  const playerIframeRef = useRef<HTMLIFrameElement | null>(null)
 
   const load = async () => {
     setLoading(true)
@@ -324,10 +412,12 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
     setSelected(null)
     setExpandedStepParams({})
     setLatestReplay(null)
+    setPlayingStepSeq(null)
+    setPlayingEventTitle('')
     load()
   }, [projectId])
 
-  // Fetch latest execution replay (reusing SDK player) whenever selected case changes
+  // Fetch latest execution replay for current case
   useEffect(() => {
     if (!selected) {
       setLatestReplay(null)
@@ -335,6 +425,8 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
     }
     let cancelled = false
     setLoadingReplay(true)
+    setPlayingStepSeq(null)
+    setPlayingEventTitle('')
     api
       .getLatestCaseReplay({
         project_id: projectId,
@@ -355,6 +447,67 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
       cancelled = true
     }
   }, [projectId, selected?.repoKey, selected?.item.id])
+
+  const nodeMap = useMemo(() => {
+    const map: Record<string, CatalogCustomNode> = {}
+    ;(selected?.nodes || []).forEach((n) => {
+      map[n.name] = n
+    })
+    return map
+  }, [selected])
+
+  // Listen to step-change events from the embedded SDK midscene-player iframe and sync highlight + scroll
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      const msg = event.data
+      if (!msg || msg.type !== 'midscene-step-change' || !selected) return
+      const steps = selected.item.steps || []
+      const sTitle = String(msg.stepTitle || '').trim().toLowerCase()
+      const eTitle = String(msg.eventTitle || '').trim().toLowerCase()
+      const actType = String(msg.actionType || '').trim().toLowerCase()
+
+      setPlayingEventTitle(msg.stepTitle || msg.eventTitle || '')
+
+      // Match against the complete static catalog steps by title / node title / action / index
+      let matchedSeq: number | null = null
+      for (let i = 0; i < steps.length; i++) {
+        const s = steps[i]
+        const nodeTitle = (nodeMap[s.action]?.title || '').toLowerCase()
+        const rawTitle = (s.title || '').toLowerCase()
+        const rawDetail = (s.detail || '').toLowerCase()
+        const rawAct = (s.action || '').toLowerCase()
+
+        if (
+          (sTitle &&
+            (rawTitle.includes(sTitle) ||
+              sTitle.includes(rawTitle) ||
+              (nodeTitle && (sTitle.includes(nodeTitle) || nodeTitle.includes(sTitle))) ||
+              (rawDetail && sTitle.includes(rawDetail.slice(0, 20))))) ||
+          (eTitle && nodeTitle && eTitle.includes(nodeTitle)) ||
+          (actType && rawAct === actType && i === msg.stepIndex)
+        ) {
+          matchedSeq = i + 1
+          break
+        }
+      }
+
+      if (matchedSeq === null && typeof msg.stepIndex === 'number' && msg.stepIndex >= 0 && msg.stepIndex < steps.length) {
+        matchedSeq = msg.stepIndex + 1
+      }
+
+      if (matchedSeq !== null) {
+        setPlayingStepSeq(matchedSeq)
+        if (followVideo && activeTab === 'visual') {
+          const el = document.getElementById(`catalog-step-${matchedSeq}`)
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+          }
+        }
+      }
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [selected, nodeMap, followVideo, activeTab])
 
   // Accurately scroll highlighted line to center of code viewport
   useEffect(() => {
@@ -405,14 +558,6 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
     () => repoTrees.reduce((acc, r) => acc + r.totalCases, 0),
     [repoTrees],
   )
-
-  const nodeMap = useMemo(() => {
-    const map: Record<string, CatalogCustomNode> = {}
-    ;(selected?.nodes || []).forEach((n) => {
-      map[n.name] = n
-    })
-    return map
-  }, [selected])
 
   const groupedPhases = useMemo(() => {
     if (!selected) return []
@@ -485,6 +630,22 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
     setActiveTab('source')
   }
 
+  const seekVideoToStep = (step: CatalogStep, seq: number, cleanTitle: string) => {
+    setPlayingStepSeq(seq)
+    const win = playerIframeRef.current?.contentWindow
+    if (win) {
+      win.postMessage(
+        {
+          type: 'midscene-jump-step',
+          stepIndex: seq - 1,
+          stepTitle: cleanTitle,
+          stepAction: step.action,
+        },
+        '*',
+      )
+    }
+  }
+
   const handleIngest = async () => {
     let parsed: any
     try {
@@ -506,7 +667,6 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
     }
   }
 
-  // Recursive folder tree renderer
   const renderFolderNode = (
     node: FolderTreeNode,
     bundle: RepoCatalogBundle,
@@ -598,7 +758,6 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
                       fontSize: 12.5,
                     }}
                   >
-                    {/* Minimal 6px engine dot instead of bulky PW/YAML tag */}
                     <span
                       style={{
                         width: 6,
@@ -703,7 +862,6 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
           </Button>
         </div>
 
-        {/* Filter Bar */}
         <div
           style={{
             padding: '8px 10px',
@@ -744,7 +902,6 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
           </div>
         </div>
 
-        {/* Recursive Nested Folder Tree */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '6px 8px 16px' }}>
           <Spin spinning={loading}>
             {repoTrees.length === 0 ? (
@@ -815,11 +972,11 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
         </div>
       </aside>
 
-      {/* RIGHT PANE: Full-Width Clean Visualizer (no wasted side margins) */}
+      {/* RIGHT PANE: Unified Preview (16:9 Replay + Side Info + Complete Synced Script Steps) */}
       <main style={{ flex: 1, minWidth: 0, overflowY: 'auto', padding: '14px 18px 28px' }}>
         {!selected ? (
           <div style={{ paddingTop: 120 }}>
-            <Empty description="请在左侧选择一条 UI 自动化用例查看步骤与源码" />
+            <Empty description="请在左侧选择一条 UI 自动化用例查看步骤与回放" />
           </div>
         ) : (
           <div style={{ width: '100%' }}>
@@ -829,7 +986,7 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
                 background: '#fff',
                 border: '1px solid #e6eaf0',
                 borderRadius: 10,
-                padding: '12px 16px',
+                padding: '11px 16px',
                 marginBottom: 12,
               }}
             >
@@ -839,7 +996,7 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 12,
-                  marginBottom: 6,
+                  marginBottom: 5,
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
@@ -858,25 +1015,13 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
                     </Tag>
                   ))}
                 </div>
-                <Space size={8}>
-                  {latestReplay?.found && (
-                    <Button
-                      size="small"
-                      type={activeTab === 'replay' ? 'primary' : 'default'}
-                      icon={<PlaySquareOutlined />}
-                      onClick={() => setActiveTab('replay')}
-                    >
-                      最近回放 · {latestReplay.status === 'passed' ? '通过' : '失败'}
-                    </Button>
-                  )}
-                  <Button
-                    size="small"
-                    icon={<CodeOutlined />}
-                    onClick={() => jumpToLine(selected.item.line)}
-                  >
-                    原始脚本
-                  </Button>
-                </Space>
+                <Button
+                  size="small"
+                  icon={<CodeOutlined />}
+                  onClick={() => jumpToLine(selected.item.line)}
+                >
+                  原始脚本
+                </Button>
               </div>
 
               <div
@@ -908,7 +1053,7 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
               </div>
             </div>
 
-            {/* Main Tabs Card */}
+            {/* Unified Tabs Card */}
             <div
               style={{
                 background: '#fff',
@@ -924,12 +1069,196 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
                   {
                     key: 'visual',
                     label: (
-                      <span>
-                        <PlayCircleOutlined /> 执行步骤（{selected.item.steps.length}）
-                      </span>
+                      <Space size={6}>
+                        <PlayCircleOutlined />
+                        <span>用例预览（{selected.item.steps.length} 步）</span>
+                        {latestReplay?.found && (
+                          <Badge
+                            status={latestReplay.status === 'passed' ? 'success' : 'error'}
+                          />
+                        )}
+                      </Space>
                     ),
                     children: (
                       <div>
+                        {/* TOP HERO ROW: True 16:9 Video Player (Left) + Execution Info Card (Right) */}
+                        {latestReplay?.found && latestReplay.player_url && (
+                          <Spin spinning={loadingReplay}>
+                            <div
+                              style={{
+                                display: 'flex',
+                                gap: 14,
+                                marginBottom: 16,
+                                alignItems: 'stretch',
+                                flexWrap: 'wrap',
+                              }}
+                            >
+                              {/* 16:9 Proportion-Locked SDK Video Container (no ultra-wide black pillarbox) */}
+                              <div
+                                style={{
+                                  flex: '0 0 min(60%, 620px)',
+                                  aspectRatio: '16 / 9',
+                                  minWidth: 360,
+                                  borderRadius: 9,
+                                  overflow: 'hidden',
+                                  border: '1px solid #dbe2ea',
+                                  background: '#0b1220',
+                                }}
+                              >
+                                <iframe
+                                  ref={playerIframeRef}
+                                  key={latestReplay.player_url}
+                                  src={latestReplay.player_url}
+                                  title={`Latest Replay ${selected.item.name}`}
+                                  style={{
+                                    width: '100%',
+                                    height: '100%',
+                                    border: 0,
+                                    display: 'block',
+                                  }}
+                                />
+                              </div>
+
+                              {/* Right Compact Execution Info Panel */}
+                              <div
+                                style={{
+                                  flex: 1,
+                                  minWidth: 260,
+                                  borderRadius: 9,
+                                  border: '1px solid #e6eaf0',
+                                  background: '#fafbfc',
+                                  padding: '12px 14px',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  justifyContent: 'space-between',
+                                  gap: 10,
+                                }}
+                              >
+                                <div>
+                                  <div
+                                    style={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'space-between',
+                                      marginBottom: 10,
+                                    }}
+                                  >
+                                    <Space size={6}>
+                                      <Tag
+                                        color={latestReplay.status === 'passed' ? 'green' : 'red'}
+                                        style={{ margin: 0, fontWeight: 600 }}
+                                      >
+                                        {latestReplay.status === 'passed' ? '最近执行 · PASS' : '最近执行 · FAIL'}
+                                      </Tag>
+                                      <span style={{ fontSize: 12, color: '#64748b' }}>
+                                        {latestReplay.duration_ms < 1000
+                                          ? `${latestReplay.duration_ms}ms`
+                                          : `${(latestReplay.duration_ms / 1000).toFixed(2)}s`}
+                                      </span>
+                                    </Space>
+                                    <a
+                                      style={{ fontSize: 12 }}
+                                      onClick={() =>
+                                        latestReplay.report_route &&
+                                        navigate(latestReplay.report_route)
+                                      }
+                                    >
+                                      完整报告 <ExportOutlined />
+                                    </a>
+                                  </div>
+
+                                  <div
+                                    style={{
+                                      display: 'grid',
+                                      gridTemplateColumns: '68px 1fr',
+                                      rowGap: 6,
+                                      columnGap: 8,
+                                      fontSize: 12.5,
+                                    }}
+                                  >
+                                    <span style={{ color: '#64748b' }}>执行批次</span>
+                                    <code>{latestReplay.run_key}</code>
+                                    <span style={{ color: '#64748b' }}>分支环境</span>
+                                    <span>
+                                      {latestReplay.branch} · {latestReplay.env_name}
+                                    </span>
+                                    <span style={{ color: '#64748b' }}>执行时间</span>
+                                    <span>
+                                      {String(latestReplay.executed_at || '')
+                                        .replace('T', ' ')
+                                        .slice(0, 19)}
+                                    </span>
+                                  </div>
+
+                                  {latestReplay.failure_message && (
+                                    <div
+                                      style={{
+                                        marginTop: 10,
+                                        padding: '7px 9px',
+                                        borderRadius: 6,
+                                        background: '#fff2f0',
+                                        border: '1px solid #ffccc7',
+                                        color: '#cf1322',
+                                        fontSize: 12,
+                                        maxHeight: 74,
+                                        overflowY: 'auto',
+                                        lineHeight: 1.45,
+                                      }}
+                                    >
+                                      {latestReplay.failure_message}
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div
+                                  style={{
+                                    paddingTop: 10,
+                                    borderTop: '1px solid #e6eaf0',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: 6,
+                                  }}
+                                >
+                                  <div
+                                    style={{
+                                      fontSize: 12,
+                                      color: '#475569',
+                                      overflow: 'hidden',
+                                      textOverflow: 'ellipsis',
+                                      whiteSpace: 'nowrap',
+                                    }}
+                                    title={playingEventTitle}
+                                  >
+                                    当前帧：
+                                    <strong>
+                                      {playingStepSeq
+                                        ? `第 ${playingStepSeq} 步 · ${playingEventTitle}`
+                                        : '点击播放或下方步骤联动'}
+                                    </strong>
+                                  </div>
+                                  <div
+                                    style={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'space-between',
+                                      fontSize: 12,
+                                      color: '#64748b',
+                                    }}
+                                  >
+                                    <span>步骤随视频滚动高亮</span>
+                                    <Switch
+                                      size="small"
+                                      checked={followVideo}
+                                      onChange={setFollowVideo}
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          </Spin>
+                        )}
+
+                        {/* BOTTOM SECTION: Complete Original Script Steps for Review (synced with video) */}
                         {groupedPhases.map((group) => (
                           <div key={group.phase} style={{ marginBottom: 14 }}>
                             <div
@@ -943,7 +1272,7 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
                                 justifyContent: 'space-between',
                               }}
                             >
-                              <span>{group.label}</span>
+                              <span>{group.label}（原始脚本完整步骤）</span>
                               <span>{group.items.length} 步</span>
                             </div>
 
@@ -970,7 +1299,6 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
                                   : nodeDef
                                     ? nodeDef.title
                                     : step.title
-                                // Deduplicate description when it repeats title
                                 const showDesc =
                                   nodeDef?.description &&
                                   nodeDef.description.trim() !== cleanTitle.trim() &&
@@ -978,42 +1306,49 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
                                 const stepKey = `${selected.item.id}-${seq}`
                                 const paramsExpanded = Boolean(expandedStepParams[stepKey])
                                 const hasHiddenParams = allParams.length > inlineParams.length
+                                const isPlayingHere = playingStepSeq === seq
 
                                 return (
                                   <div
                                     key={seq}
+                                    id={`catalog-step-${seq}`}
                                     style={{
                                       padding: '9px 12px',
+                                      background: isPlayingHere ? '#eff6ff' : '#fff',
+                                      borderLeft: isPlayingHere
+                                        ? '3px solid #1677ff'
+                                        : '3px solid transparent',
                                       borderBottom:
                                         idx === group.items.length - 1
                                           ? 'none'
                                           : '1px solid #f1f5f9',
+                                      transition: 'background 0.15s ease',
                                     }}
                                   >
-                                    {/* Row 1: Step index + Semantic badge + Readable Title + Right meta */}
-                                    <div
-                                      style={{
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: 8,
-                                      }}
-                                    >
-                                      <span
-                                        style={{
-                                          width: 20,
-                                          height: 20,
-                                          borderRadius: 99,
-                                          background: '#f1f5f9',
-                                          color: '#475569',
-                                          fontSize: 11,
-                                          fontWeight: 600,
-                                          display: 'inline-grid',
-                                          placeItems: 'center',
-                                          flex: '0 0 20px',
-                                        }}
-                                      >
-                                        {seq}
-                                      </span>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                      <Tooltip title={latestReplay?.found ? '点击将回放跳转到该步骤' : undefined}>
+                                        <span
+                                          onClick={() =>
+                                            latestReplay?.found &&
+                                            seekVideoToStep(step, seq, cleanTitle)
+                                          }
+                                          style={{
+                                            width: 20,
+                                            height: 20,
+                                            borderRadius: 99,
+                                            background: isPlayingHere ? '#1677ff' : '#f1f5f9',
+                                            color: isPlayingHere ? '#fff' : '#475569',
+                                            fontSize: 11,
+                                            fontWeight: 600,
+                                            display: 'inline-grid',
+                                            placeItems: 'center',
+                                            flex: '0 0 20px',
+                                            cursor: latestReplay?.found ? 'pointer' : 'default',
+                                          }}
+                                        >
+                                          {seq}
+                                        </span>
+                                      </Tooltip>
 
                                       {style.label && (
                                         <span
@@ -1034,20 +1369,29 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
                                       )}
 
                                       <span
+                                        onClick={() =>
+                                          latestReplay?.found &&
+                                          seekVideoToStep(step, seq, cleanTitle)
+                                        }
                                         style={{
                                           fontSize: 13.5,
                                           fontWeight: 600,
-                                          color: '#0f172a',
+                                          color: isPlayingHere ? '#0958d9' : '#0f172a',
                                           lineHeight: 1.45,
                                           flex: 1,
                                           minWidth: 0,
+                                          cursor: latestReplay?.found ? 'pointer' : 'default',
                                         }}
                                       >
                                         {cleanTitle}
                                       </span>
 
-                                      {/* Right compact technical metadata */}
                                       <Space size={8} style={{ flex: '0 0 auto' }}>
+                                        {isPlayingHere && (
+                                          <Tag color="blue" style={{ margin: 0, fontSize: 11 }}>
+                                            ▶ 当前播放
+                                          </Tag>
+                                        )}
                                         {isNode && (
                                           <Tooltip title={nodeDef?.description || step.action}>
                                             <code
@@ -1103,7 +1447,6 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
                                       </Space>
                                     </div>
 
-                                    {/* Row 2: Optional concise inline params / expected target / unique description */}
                                     {(inlineParams.length > 0 || hasExpectedTarget || showDesc) && (
                                       <div
                                         style={{
@@ -1129,7 +1472,9 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
                                                 }}
                                               >
                                                 <span style={{ color: '#64748b' }}>{p.k}: </span>
-                                                <strong style={{ fontWeight: 550 }}>{p.v}</strong>
+                                                <strong style={{ fontWeight: 550 }}>
+                                                  {p.arrayItems ? p.arrayItems.join(' / ') : p.v}
+                                                </strong>
                                               </span>
                                             ))}
                                           </div>
@@ -1158,7 +1503,7 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
                                       </div>
                                     )}
 
-                                    {/* Expanded Clean 2-Column Structured Param Table */}
+                                    {/* Expanded Clean 2-Column Structured Param Table with Compact Array Chips */}
                                     {paramsExpanded && allParams.length > 0 && (
                                       <div
                                         style={{
@@ -1190,7 +1535,7 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
                                               >
                                                 <td
                                                   style={{
-                                                    width: 150,
+                                                    width: 140,
                                                     padding: '6px 10px',
                                                     color: '#475569',
                                                     fontWeight: 600,
@@ -1203,7 +1548,9 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
                                                   {p.k}
                                                 </td>
                                                 <td style={{ padding: '6px 10px', color: '#0f172a' }}>
-                                                  {p.pretty ? (
+                                                  {p.arrayItems ? (
+                                                    <CompactArrayValue items={p.arrayItems} />
+                                                  ) : p.pretty ? (
                                                     <pre
                                                       style={{
                                                         margin: 0,
@@ -1234,84 +1581,6 @@ export const UiCasesPage: React.FC<Props> = ({ projectId, projectKey }) => {
                           </div>
                         ))}
                       </div>
-                    ),
-                  },
-                  {
-                    key: 'replay',
-                    label: (
-                      <Space size={6}>
-                        <PlaySquareOutlined />
-                        <span>最近执行回放</span>
-                        {latestReplay?.found && (
-                          <Badge
-                            status={latestReplay.status === 'passed' ? 'success' : 'error'}
-                          />
-                        )}
-                      </Space>
-                    ),
-                    children: (
-                      <Spin spinning={loadingReplay}>
-                        {latestReplay?.found && latestReplay.player_url ? (
-                          <div>
-                            <div
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                marginBottom: 8,
-                                padding: '6px 10px',
-                                borderRadius: 7,
-                                background: '#fafbfc',
-                                border: '1px solid #eef1f5',
-                                fontSize: 12,
-                                color: '#475569',
-                              }}
-                            >
-                              <Space size={10} wrap>
-                                <Tag
-                                  color={latestReplay.status === 'passed' ? 'green' : 'red'}
-                                  style={{ margin: 0 }}
-                                >
-                                  {latestReplay.status === 'passed' ? '最近执行通过' : '最近执行失败'}
-                                </Tag>
-                                <span>
-                                  批次：<code>{latestReplay.run_key}</code>
-                                </span>
-                                <span>分支：{latestReplay.branch}</span>
-                                <span>环境：{latestReplay.env_name}</span>
-                                <span>
-                                  时间：{String(latestReplay.executed_at || '').replace('T', ' ').slice(0, 19)}
-                                </span>
-                              </Space>
-                              <a
-                                onClick={() =>
-                                  latestReplay.report_route && navigate(latestReplay.report_route)
-                                }
-                              >
-                                查看完整报告 <ExportOutlined />
-                              </a>
-                            </div>
-                            <iframe
-                              key={latestReplay.player_url}
-                              src={latestReplay.player_url}
-                              title={`Latest Replay ${selected.item.name}`}
-                              style={{
-                                width: '100%',
-                                height: 'calc(100vh - 280px)',
-                                minHeight: 540,
-                                border: '1px solid #e6eaf0',
-                                borderRadius: 8,
-                                display: 'block',
-                                background: '#fff',
-                              }}
-                            />
-                          </div>
-                        ) : (
-                          <div style={{ padding: '48px 0' }}>
-                            <Empty description="该用例暂无执行回放记录，待 CI / SDK 上报执行报告后将自动关联最近一次回放" />
-                          </div>
-                        )}
-                      </Spin>
                     ),
                   },
                   {

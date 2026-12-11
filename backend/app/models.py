@@ -1,0 +1,376 @@
+from datetime import datetime
+from decimal import Decimal
+import uuid
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    JSON,
+    Numeric,
+    String,
+    Text,
+)
+from sqlalchemy.dialects.mysql import LONGTEXT
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database import Base
+
+
+def new_id() -> str:
+    return uuid.uuid4().hex[:32]
+
+
+def utcnow() -> datetime:
+    return datetime.utcnow()
+
+
+# Cross-dialect long text: LONGTEXT on MySQL, TEXT on SQLite (for unit tests)
+LongText = Text().with_variant(LONGTEXT, "mysql")
+
+
+class Project(Base):
+    __tablename__ = "tp_project"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_key: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class Version(Base):
+    __tablename__ = "tp_version"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+
+
+class Module(Base):
+    __tablename__ = "tp_module"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True)
+    parent_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    pos: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
+class Requirement(Base):
+    __tablename__ = "tp_requirement"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True)
+    version_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_version.id", ondelete="SET NULL"), nullable=True, index=True)
+    external_id: Mapped[str] = mapped_column(String(100), default="", index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    source_url: Mapped[str] = mapped_column(String(1000), default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+
+
+class KnowledgeDoc(Base):
+    __tablename__ = "tp_knowledge_doc"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True)
+    requirement_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_requirement.id", ondelete="SET NULL"), nullable=True, index=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    doc_version: Mapped[str] = mapped_column(String(32), default="v1.0", nullable=False)
+    markdown_content: Mapped[str] = mapped_column(LongText, default="", nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    source_url: Mapped[str] = mapped_column(String(1000), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+
+    blocks: Mapped[list["KnowledgeBlock"]] = relationship(
+        back_populates="doc", cascade="all, delete-orphan", order_by="KnowledgeBlock.seq_no"
+    )
+
+
+class KnowledgeBlock(Base):
+    __tablename__ = "tp_knowledge_block"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    doc_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_knowledge_doc.id", ondelete="CASCADE"), index=True)
+    block_key: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    heading_path: Mapped[str] = mapped_column(String(1000), default="", nullable=False)
+    block_type: Mapped[str] = mapped_column(String(32), default="PARAGRAPH", nullable=False)
+    content: Mapped[str] = mapped_column(LongText, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    seq_no: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    doc: Mapped["KnowledgeDoc"] = relationship(back_populates="blocks")
+
+
+class DeliveryBatch(Base):
+    """外部 Agent 平台推送的只读交付批次（本平台不运行 Agent，仅接收上报）。"""
+
+    __tablename__ = "tp_delivery_batch"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True)
+    version_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_version.id", ondelete="SET NULL"), nullable=True, index=True)
+    requirement_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_requirement.id", ondelete="SET NULL"), nullable=True, index=True)
+    source_system: Mapped[str] = mapped_column(String(100), default="external-agent", nullable=False)
+    batch_type: Mapped[str] = mapped_column(String(32), default="MINDMAP", nullable=False)
+    external_task_id: Mapped[str] = mapped_column(String(128), default="", index=True, nullable=False)
+    model_name: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="SUCCESS", nullable=False)
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    duration_ms: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    trace_id: Mapped[str] = mapped_column(String(128), default="", index=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+
+
+class TestPoint(Base):
+    __tablename__ = "tp_ai_test_point"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True)
+    batch_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_delivery_batch.id", ondelete="CASCADE"), index=True)
+    module_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_module.id", ondelete="SET NULL"), nullable=True, index=True)
+    parent_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(500), nullable=False)
+    category: Mapped[str] = mapped_column(String(64), default="正常场景", nullable=False)
+    priority: Mapped[str] = mapped_column(String(16), default="P1", nullable=False)
+    verification: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
+
+class FunctionalCase(Base):
+    __tablename__ = "tp_functional_case"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True)
+    module_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_module.id", ondelete="SET NULL"), nullable=True, index=True)
+    version_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_version.id", ondelete="SET NULL"), nullable=True, index=True)
+    batch_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_delivery_batch.id", ondelete="CASCADE"), nullable=True, index=True)
+    test_point_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_ai_test_point.id", ondelete="SET NULL"), nullable=True, index=True)
+    case_code: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    name: Mapped[str] = mapped_column(String(300), nullable=False)
+    priority: Mapped[str] = mapped_column(String(16), default="P1", nullable=False)
+    precondition: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    steps: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    tags: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    ai_created: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+
+
+class EvidenceRef(Base):
+    __tablename__ = "tp_evidence_ref"
+    __table_args__ = (Index("idx_evidence_target", "target_type", "target_id"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    target_type: Mapped[str] = mapped_column(String(32), nullable=False)  # TEST_POINT / FUNCTIONAL_CASE
+    target_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    doc_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_knowledge_doc.id", ondelete="CASCADE"), index=True)
+    block_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_knowledge_block.id", ondelete="SET NULL"), nullable=True, index=True)
+    quote_text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    quote_start: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    quote_end: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    quote_hash: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+
+
+class UiAutoRepo(Base):
+    __tablename__ = "tp_ui_auto_repo"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True)
+    repo_key: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    git_url: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    default_branch: Mapped[str] = mapped_column(String(100), default="main", nullable=False)
+    gitlab_project_id: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    sdk_version: Mapped[str] = mapped_column(String(32), default="1.0.0", nullable=False)
+    lint_status: Mapped[str] = mapped_column(String(16), default="PASS", nullable=False)
+
+
+class ProjectEnvVar(Base):
+    """当前项目空间下的环境变量配置（按环境隔离，支持密钥脱敏展示）。"""
+
+    __tablename__ = "tp_project_env_var"
+    __table_args__ = (Index("idx_proj_env_lookup", "project_id", "env_name", "var_key"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True)
+    env_name: Mapped[str] = mapped_column(String(32), default="staging", nullable=False)
+    var_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    var_value: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    is_secret: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    description: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class ProcessRecord(Base):
+    """统一过程活动大宽表：承载任意数字人 / AutoWonder / CI / SDK 的操作活动与可聚合数值。"""
+
+    __tablename__ = "tp_process_record"
+    __table_args__ = (
+        Index("idx_proc_proj_date", "project_id", "occurred_date"),
+        Index("idx_proc_proj_actor_stage", "project_id", "actor_name", "stage"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    record_uid: Mapped[str] = mapped_column(String(128), unique=True, index=True, nullable=False)
+    project_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True)
+    source_system: Mapped[str] = mapped_column(String(64), default="AUTOWONDER", index=True, nullable=False)
+    actor_type: Mapped[str] = mapped_column(String(32), default="DIGITAL_HUMAN", index=True, nullable=False)
+    actor_name: Mapped[str] = mapped_column(String(120), index=True, nullable=False)
+    stage: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    action_type: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    domain_module: Mapped[str] = mapped_column(String(120), default="default", index=True, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="SUCCESS", index=True, nullable=False)
+    summary: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    duration_ms: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    output_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    passed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    adopted_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    trace_id: Mapped[str] = mapped_column(String(128), default="", index=True, nullable=False)
+    external_ref_id: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    extra_dims: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    extra_metrics: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    raw_payload: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True, nullable=False)
+    occurred_date: Mapped[str] = mapped_column(String(10), index=True, nullable=False)
+
+
+class UiAutoCase(Base):
+    __tablename__ = "tp_ui_auto_case"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True)
+    repo_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_ui_auto_repo.id", ondelete="CASCADE"), index=True)
+    module_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_module.id", ondelete="SET NULL"), nullable=True)
+    case_key: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    engine_type: Mapped[str] = mapped_column(String(16), default="YAML", nullable=False)  # YAML / PW
+    tags: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    owner_name: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+
+
+class UiExecutionRun(Base):
+    __tablename__ = "tp_ui_execution_run"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True)
+    version_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_version.id", ondelete="SET NULL"), nullable=True, index=True)
+    repo_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_ui_auto_repo.id", ondelete="SET NULL"), nullable=True, index=True)
+    run_key: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    pipeline_id: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    branch: Mapped[str] = mapped_column(String(100), default="main", nullable=False)
+    plan_key: Mapped[str] = mapped_column(String(100), default="default", nullable=False)
+    trigger_type: Mapped[str] = mapped_column(String(32), default="CI", nullable=False)
+    env_name: Mapped[str] = mapped_column(String(64), default="staging", nullable=False)
+    runner_node: Mapped[str] = mapped_column(String(100), default="ubuntu-4c8g-e2e-runner", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="PASSED", nullable=False)
+    total_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    passed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    pass_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("0.00"), nullable=False)
+    duration_ms: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    report_url: Mapped[str] = mapped_column(String(1000), default="", nullable=False)
+    summary_json: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    case_records: Mapped[list["UiCaseExecRecord"]] = relationship(
+        back_populates="run", cascade="all, delete-orphan"
+    )
+
+
+class UiCaseExecRecord(Base):
+    __tablename__ = "tp_ui_case_exec_record"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    run_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_ui_execution_run.id", ondelete="CASCADE"), index=True)
+    ui_case_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_ui_auto_case.id", ondelete="SET NULL"), nullable=True, index=True)
+    case_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    module_name: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    engine_type: Mapped[str] = mapped_column(String(16), default="YAML", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="PASSED", nullable=False)
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    duration_ms: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    error_category: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    error_message: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    step_snapshots: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    ai_token_usage: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    replay_rel_path: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+
+    run: Mapped["UiExecutionRun"] = relationship(back_populates="case_records")
+
+
+class DeliveryArtifact(Base):
+    __tablename__ = "tp_delivery_artifact"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True)
+    version_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_version.id", ondelete="SET NULL"), nullable=True, index=True)
+    requirement_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_requirement.id", ondelete="SET NULL"), nullable=True, index=True)
+    batch_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_delivery_batch.id", ondelete="SET NULL"), nullable=True, index=True)
+    ui_run_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_ui_execution_run.id", ondelete="SET NULL"), nullable=True, index=True)
+    artifact_type: Mapped[str] = mapped_column(String(32), default="MARKDOWN", index=True, nullable=False)
+    render_mode: Mapped[str] = mapped_column(String(32), default="MARKDOWN", nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    producer_name: Mapped[str] = mapped_column(String(120), default="external-agent", nullable=False)
+    storage_key: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    entry_url: Mapped[str] = mapped_column(String(1000), default="", nullable=False)
+    content_text: Mapped[str] = mapped_column(LongText, default="", nullable=False)
+    summary_json: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    review_status: Mapped[str] = mapped_column(String(32), default="PENDING", nullable=False)  # PENDING/VIEWED/FLAGGED
+    review_note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+
+
+class TelemetryEvent(Base):
+    __tablename__ = "tp_telemetry_event"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    event_id: Mapped[str] = mapped_column(String(128), unique=True, index=True, nullable=False)
+    project_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True)
+    version_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_version.id", ondelete="SET NULL"), nullable=True, index=True)
+    event_name: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+    source: Mapped[str] = mapped_column(String(32), default="AGENT", index=True, nullable=False)  # AGENT/SDK/CI/WEB
+    producer_name: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    trace_id: Mapped[str] = mapped_column(String(128), default="", index=True, nullable=False)
+    dimensions: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    metrics: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True, nullable=False)
+
+
+class MetricDefinition(Base):
+    __tablename__ = "tp_metric_definition"
+
+    metric_code: Mapped[str] = mapped_column(String(64), primary_key=True)
+    metric_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    category: Mapped[str] = mapped_column(String(32), default="AI_EFFICIENCY", nullable=False)
+    agg_formula: Mapped[str] = mapped_column(String(500), nullable=False)
+    unit: Mapped[str] = mapped_column(String(32), default="count", nullable=False)
+    supported_dims: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class MetricAggregate(Base):
+    __tablename__ = "tp_metric_aggregate"
+    __table_args__ = (
+        Index("idx_metric_agg_lookup", "metric_code", "project_id", "granularity", "period_key"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    metric_code: Mapped[str] = mapped_column(String(64), ForeignKey("tp_metric_definition.metric_code", ondelete="CASCADE"), index=True)
+    project_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True)
+    version_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_version.id", ondelete="SET NULL"), nullable=True, index=True)
+    granularity: Mapped[str] = mapped_column(String(16), default="DAY", nullable=False)  # DAY/WEEK/VERSION
+    period_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    dimensions: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    metric_value: Mapped[Decimal] = mapped_column(Numeric(16, 4), default=Decimal("0"), nullable=False)
+    computed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)

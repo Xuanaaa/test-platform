@@ -1,0 +1,2300 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>用例回放详情</title>
+  <style>
+    :root {
+      /* Aligned with testhub_platform design tokens */
+      --th-bg: #f5f6f8;
+      --th-surface: #ffffff;
+      --th-surface-muted: #f8fafc;
+      --th-border: #e6e7ea;
+      --th-text: #18181b;
+      --th-text-secondary: #52525b;
+      --th-text-muted: #6b7280;
+      --th-primary: #5b5bd6;
+      --th-primary-soft: #eef0ff;
+      --th-success: #22c55e;
+      --th-success-soft: #dcfce7;
+      --th-warning: #f59e0b;
+      --th-warning-bg: #fffbeb;
+      --th-warning-border: #f59e0b;
+      --th-warning-text: #b45309;
+      --th-danger: #ef4444;
+      --th-danger-bg: #fef2f2;
+      --th-danger-border: #ef4444;
+      --th-danger-text: #b91c1c;
+      --th-ai: #8b5cf6;
+      --th-pw: #0ea5e9;
+      --th-snap: #64748b;
+      --th-radius-sm: 8px;
+      --th-radius-md: 12px;
+      --th-radius-lg: 16px;
+      --th-font: "Plus Jakarta Sans", "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --th-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--th-bg);
+      color: var(--th-text);
+      font-family: var(--th-font);
+      font-size: 13px;
+      overflow: hidden;
+    }
+
+    .shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      width: 100%;
+      overflow: hidden;
+    }
+
+    /* Single Unified Drawer Header */
+    .drawer-header {
+      background: var(--th-surface);
+      border-bottom: 1px solid var(--th-border);
+      flex-shrink: 0;
+    }
+    .header-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 20px 8px;
+    }
+    .header-title-area {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+    }
+    .case-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--th-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .header-meta-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 20px 10px;
+      flex-wrap: wrap;
+    }
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .tag-passed { background: var(--th-success-soft); color: #15803d; }
+    .tag-failed, .tag-broken { background: #fee2e2; color: var(--th-danger-text); }
+    .tag-skipped, .tag-unknown { background: #fef3c7; color: var(--th-warning-text); }
+    .tag-engine { background: var(--th-primary-soft); color: var(--th-primary); }
+    .tag-meta { background: var(--th-surface-muted); color: var(--th-text-secondary); border: 1px solid var(--th-border); }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .nav-counter {
+      font-family: var(--th-mono);
+      font-size: 12px;
+      color: var(--th-text-muted);
+      padding: 0 4px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      height: 30px;
+      padding: 0 11px;
+      border-radius: 8px;
+      border: 1px solid var(--th-border);
+      background: var(--th-surface);
+      color: var(--th-text-secondary);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      text-decoration: none;
+      transition: all 0.15s;
+    }
+    .btn:hover:not(:disabled) { border-color: var(--th-primary); color: var(--th-primary); background: var(--th-primary-soft); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn.active { border-color: var(--th-primary); color: var(--th-primary); background: var(--th-primary-soft); font-weight: 600; }
+    .btn-icon {
+      width: 30px;
+      padding: 0;
+    }
+    .btn-icon svg, .btn-close svg {
+      width: 15px;
+      height: 15px;
+      display: block;
+    }
+    .btn-close {
+      border-color: transparent;
+      background: var(--th-surface-muted);
+      color: var(--th-text-secondary);
+      width: 30px;
+      padding: 0;
+      font-size: 14px;
+    }
+    .btn-close:hover { background: #fee2e2; color: var(--th-danger-text); border-color: #fecaca; }
+
+    /* Drawer Tabs */
+    .drawer-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      border-top: 1px solid #f1f5f9;
+    }
+    .tabs-left { display: flex; gap: 20px; }
+    .tab-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 38px;
+      padding: 0 2px;
+      border: 0;
+      background: transparent;
+      color: var(--th-text-muted);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn:hover { color: var(--th-text); }
+    .tab-btn.active { color: var(--th-primary); }
+    .tab-btn.active::after {
+      content: '';
+      position: absolute;
+      left: 0; right: 0; bottom: 0;
+      height: 2.5px;
+      border-radius: 2px 2px 0 0;
+      background: var(--th-primary);
+    }
+    .tab-count {
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      background: var(--th-surface-muted);
+      color: var(--th-text-muted);
+      border: 1px solid var(--th-border);
+    }
+    .tab-btn.active .tab-count {
+      background: var(--th-primary-soft);
+      color: var(--th-primary);
+      border-color: #c7d2fe;
+    }
+
+    /* Tab Panes */
+    .tab-pane {
+      display: none;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 14px 20px 18px;
+    }
+    .tab-pane.active {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* 1A. Top Failure Banner */
+    .failure-banner {
+      display: none;
+      background: var(--th-danger-bg);
+      border: 1px solid #fecaca;
+      border-left: 4px solid var(--th-danger);
+      border-radius: var(--th-radius-md);
+      padding: 11px 15px;
+      flex-shrink: 0;
+    }
+    .failure-banner.visible { display: block; }
+    .failure-banner-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 5px;
+    }
+    .failure-banner-title { font-size: 13px; font-weight: 700; color: var(--th-danger-text); }
+    .failure-banner-msg {
+      margin: 0;
+      font-family: var(--th-mono);
+      font-size: 12px;
+      line-height: 1.5;
+      color: #991b1b;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 96px;
+      overflow-y: auto;
+    }
+
+    /* 1B. Top Midscene Native-Style Video Player (60fps Cursor Glide + Camera Zoom + Crossfade) */
+    .video-card {
+      background: var(--th-surface);
+      border: 1px solid var(--th-border);
+      border-radius: var(--th-radius-lg);
+      padding: 10px;
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
+      flex-shrink: 0;
+    }
+    .midscene-player-stage {
+      position: relative;
+      width: 100%;
+      height: clamp(290px, 41vh, 450px);
+      background: #000000;
+      border-radius: 6px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+      cursor: pointer;
+    }
+    .stage-viewport {
+      position: relative;
+      overflow: hidden;
+      background: #000000;
+    }
+    .camera-layer {
+      position: absolute;
+      inset: 0;
+      transform-origin: 0 0;
+      will-change: transform;
+    }
+    .stage-img-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: fill;
+      pointer-events: none;
+    }
+
+    /* Midscene exact orange element highlight box (#fd5907) + center anchor */
+    .highlight-rect {
+      position: absolute;
+      background: rgba(253, 89, 7, 0.15);
+      border: 2px solid #fd5907;
+      border-radius: 3px;
+      box-shadow: 0 2px 8px rgba(253, 89, 7, 0.22);
+      pointer-events: none;
+      will-change: opacity, left, top, width, height;
+    }
+    .highlight-rect.is-changed {
+      background: rgba(245, 158, 11, 0.2);
+      border-color: #f59e0b;
+      box-shadow: 0 2px 8px rgba(245, 158, 11, 0.25);
+    }
+    .highlight-rect.is-failed {
+      background: rgba(239, 68, 68, 0.2);
+      border-color: #ef4444;
+      box-shadow: 0 2px 8px rgba(239, 68, 68, 0.25);
+    }
+    /* Midscene signature 8x8 orange center box (getCenterHighlightBox) */
+    .highlight-center-box {
+      position: absolute;
+      width: 8px;
+      height: 8px;
+      margin-left: -4px;
+      margin-top: -4px;
+      background: rgba(253, 89, 7, 0.42);
+      border: 1.5px solid #fd5907;
+      box-shadow: 1px 1px 2px rgba(51, 51, 51, 0.3);
+      pointer-events: none;
+    }
+
+    /* Click ripple ring synchronized with mouse click press */
+    .click-ripple {
+      position: absolute;
+      width: 28px;
+      height: 28px;
+      margin-left: -14px;
+      margin-top: -14px;
+      border-radius: 50%;
+      border: 2.5px solid #fd5907;
+      background: rgba(253, 89, 7, 0.18);
+      pointer-events: none;
+      opacity: 0;
+      transform: scale(0.3);
+      will-change: transform, opacity;
+    }
+
+    /* Midscene native macOS-style mouse arrow cursor (NOT a red dot!) */
+    .ms-cursor {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 28px;
+      height: 36px;
+      pointer-events: none;
+      z-index: 3;
+      filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.38));
+      transform-origin: 4px 3px;
+      will-change: transform, left, top;
+    }
+    .ms-cursor svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .phase-toggle {
+      position: absolute;
+      top: 10px;
+      left: 12px;
+      z-index: 5;
+      display: inline-flex;
+      border-radius: 6px;
+      overflow: hidden;
+      background: rgba(20, 20, 26, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(6px);
+    }
+    .phase-toggle button {
+      border: 0;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.78);
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .phase-toggle button.active { background: #2b83ff; color: #ffffff; font-weight: 600; }
+    .phase-toggle button:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    .filmstrip-toggle-pill {
+      position: absolute;
+      top: 10px;
+      right: 12px;
+      z-index: 5;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 6px;
+      background: rgba(20, 20, 26, 0.78);
+      color: rgba(255, 255, 255, 0.85);
+      padding: 4px 10px;
+      font-size: 11px;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+    }
+    .filmstrip-toggle-pill.active { background: #2b83ff; color: #ffffff; border-color: #2b83ff; }
+
+    /* Midscene native translucent subtitle bar */
+    .player-subtitle {
+      position: absolute;
+      bottom: 50px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 32px;
+      padding: 0 14px;
+      background: rgba(80, 80, 80, 0.76);
+      backdrop-filter: blur(8px);
+      border-radius: 8px;
+      z-index: 4;
+      max-width: calc(100% - 28px);
+      pointer-events: none;
+    }
+    .player-subtitle-badge {
+      font-size: 12px;
+      font-weight: 700;
+      color: #ffffff;
+      background: rgba(163, 77, 255, 1);
+      height: 22px;
+      border-radius: 4px;
+      display: inline-flex;
+      align-items: center;
+      padding: 0 7px;
+      flex-shrink: 0;
+    }
+    .player-subtitle-badge.is-changed { background: #f59e0b; }
+    .player-subtitle-badge.is-failed { background: #ef4444; }
+    .player-subtitle-text {
+      font-size: 13px;
+      font-weight: 500;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Midscene native control bar */
+    .control-bar {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 14px;
+      background: linear-gradient(transparent, rgba(0, 0, 0, 0.68));
+      z-index: 5;
+      cursor: default;
+    }
+    .status-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 4px;
+      border: 0;
+      background: transparent;
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      opacity: 0.85;
+      font-size: 14px;
+      flex-shrink: 0;
+    }
+    .status-icon:hover { opacity: 1; background: rgba(255, 255, 255, 0.16); }
+    .time-display {
+      color: rgba(255, 255, 255, 0.88);
+      font-size: 13px;
+      font-family: var(--th-mono);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .seek-bar-track {
+      flex: 1;
+      height: 5px;
+      background: rgba(255, 255, 255, 0.3);
+      border-radius: 2.5px;
+      position: relative;
+      cursor: pointer;
+      touch-action: none;
+    }
+    .seek-bar-track::before {
+      content: '';
+      position: absolute;
+      top: -10px; bottom: -10px; left: 0; right: 0;
+    }
+    .seek-bar-fill {
+      position: absolute;
+      top: 0; left: 0; height: 100%;
+      background: rgba(43, 131, 255, 1);
+      border-radius: 2.5px;
+      pointer-events: none;
+    }
+    .seek-bar-knob {
+      position: absolute;
+      top: 50%;
+      width: 8px;
+      height: 16px;
+      background: #ffffff;
+      border-radius: 10px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+    }
+    .chapter-marker {
+      position: absolute;
+      top: 0;
+      width: 2px;
+      height: 100%;
+      background: #ffffff;
+      transform: translateX(-50%);
+      cursor: pointer;
+      z-index: 1;
+    }
+    .chapter-marker.is-changed { background: #fbbf24; width: 3px; }
+    .chapter-marker.is-failed { background: #f87171; width: 3px; }
+
+    .settings-wrap { position: relative; }
+    .settings-popover {
+      display: none;
+      position: absolute;
+      right: 0;
+      bottom: 36px;
+      width: 192px;
+      background: #ffffff;
+      color: #18181b;
+      border-radius: 10px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+      padding: 8px;
+      z-index: 20;
+    }
+    .settings-popover.open { display: block; }
+    .settings-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 30px;
+      padding: 0 8px;
+      border-radius: 6px;
+      font-size: 12px;
+    }
+    .settings-row:hover { background: #f3f4f6; }
+    .settings-divider { height: 1px; background: #e5e7eb; margin: 4px 0; }
+    .speed-opt {
+      height: 26px;
+      line-height: 26px;
+      padding: 0 10px 0 22px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .speed-opt:hover { background: #f3f4f6; }
+    .speed-opt.active { color: #2b83ff; font-weight: 700; background: #eff6ff; }
+
+    /* Optional filmstrip thumbnails (hidden by default) */
+    .filmstrip {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-top: 10px;
+      scrollbar-width: thin;
+    }
+    .filmstrip.hidden { display: none; }
+    .timeline-frame {
+      position: relative;
+      flex: 0 0 auto;
+      width: 88px;
+      height: 52px;
+      border-radius: 6px;
+      border: 2px solid var(--th-border);
+      overflow: hidden;
+      cursor: pointer;
+      background: #111827;
+    }
+    .timeline-frame.active { border-color: var(--th-primary); box-shadow: 0 0 0 2px var(--th-primary-soft); }
+    .timeline-frame.is-changed { border-color: var(--th-warning); }
+    .timeline-frame.failed { border-color: var(--th-danger); }
+    .timeline-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .timeline-frame .frame-idx {
+      position: absolute; left: 4px; top: 3px;
+      padding: 1px 5px; border-radius: 4px;
+      font-size: 10px; font-weight: 700;
+      background: rgba(0, 0, 0, 0.72); color: #fff;
+    }
+    .timeline-frame .frame-tag {
+      position: absolute; right: 3px; bottom: 3px;
+      padding: 1px 4px; border-radius: 3px;
+      font-size: 9px; font-weight: 600;
+      background: rgba(0, 0, 0, 0.72); color: #e2e8f0;
+      max-width: 74px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+
+    /* 2 & 3. Bottom Steps Section */
+    .steps-section {
+      flex: 1;
+      min-height: 260px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .steps-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .steps-heading { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: var(--th-text); }
+    .filter-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .filter-chip {
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--th-border);
+      background: var(--th-surface);
+      color: var(--th-text-secondary);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .filter-chip:hover { border-color: var(--th-primary); color: var(--th-primary); }
+    .filter-chip.active {
+      background: var(--th-primary-soft);
+      border-color: var(--th-primary);
+      color: var(--th-primary);
+      font-weight: 600;
+    }
+
+    .report-results-layout {
+      display: grid;
+      grid-template-columns: minmax(340px, 47%) minmax(0, 1fr);
+      gap: 14px;
+      flex: 1;
+      min-height: 250px;
+    }
+    .report-results-list {
+      border: 1px solid var(--th-border);
+      border-radius: var(--th-radius-lg);
+      background: linear-gradient(180deg, #fbfcff 0%, #f7f9fc 100%);
+      padding: 10px;
+      overflow-y: auto;
+      max-height: 440px;
+    }
+    .l1-group { margin-bottom: 10px; }
+    .l1-group:last-child { margin-bottom: 0; }
+    .l1-group-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 3px 6px 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--th-text-secondary);
+    }
+    .l1-group-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .dot.passed { background: var(--th-success); }
+    .dot.changed { background: var(--th-warning); }
+    .dot.failed, .dot.broken { background: var(--th-danger); }
+    .dot.skipped, .dot.unknown { background: #9ca3af; }
+
+    .l2-item {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      border: 1px solid #e7ecf5;
+      border-left: 3px solid transparent;
+      border-radius: 12px;
+      background: #ffffff;
+      padding: 9px 12px;
+      margin-bottom: 7px;
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+    }
+    .l2-item:last-child { margin-bottom: 0; }
+    .l2-item:hover { border-color: #cbd5e1; box-shadow: 0 4px 12px rgba(31, 41, 55, 0.06); }
+    .l2-item.active {
+      border-color: var(--th-primary);
+      border-left-color: var(--th-primary);
+      background: linear-gradient(180deg, rgba(91, 91, 214, 0.07) 0%, rgba(91, 91, 214, 0.02) 100%);
+      box-shadow: 0 6px 16px rgba(91, 91, 214, 0.13);
+    }
+    .l2-item.is-changed {
+      background: var(--th-warning-bg);
+      border-color: #fcd34d;
+      border-left: 4px solid var(--th-warning-border);
+    }
+    .l2-item.is-changed.active {
+      border-color: var(--th-warning-border);
+      box-shadow: 0 6px 16px rgba(245, 158, 11, 0.22);
+    }
+    .l2-item.is-failed {
+      background: var(--th-danger-bg);
+      border-color: #fca5a5;
+      border-left: 4px solid var(--th-danger-border);
+    }
+    .l2-item.is-failed.active {
+      border-color: var(--th-danger-border);
+      box-shadow: 0 6px 16px rgba(239, 68, 68, 0.2);
+    }
+
+    .l2-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
+    .l2-left { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
+    .step-seq { font-family: var(--th-mono); font-size: 11px; font-weight: 700; color: var(--th-text-muted); flex-shrink: 0; }
+    .src-badge {
+      font-size: 10px; font-weight: 700; padding: 1px 6px;
+      border-radius: 5px; color: #ffffff; text-transform: uppercase; flex-shrink: 0;
+    }
+    .src-ai { background: var(--th-ai); }
+    .src-playwright { background: var(--th-pw); }
+    .src-snapshot { background: var(--th-snap); }
+    .l2-title {
+      font-weight: 600; color: var(--th-text);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0;
+    }
+    .l2-right-meta { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .time-pill {
+      font-family: var(--th-mono); font-size: 11px; padding: 1px 6px;
+      border-radius: 5px; background: #f1f5f9; color: var(--th-primary); font-weight: 600;
+    }
+    .duration { font-family: var(--th-mono); font-size: 11px; color: var(--th-text-muted); }
+    .state-badge-warn {
+      font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
+      background: #fef3c7; color: var(--th-warning-text); border: 1px solid #fcd34d;
+    }
+    .state-badge-fail {
+      font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
+      background: #fee2e2; color: var(--th-danger-text); border: 1px solid #fca5a5;
+    }
+    .l2-inline-value {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 11.5px; color: var(--th-text-secondary);
+      padding-top: 5px; border-top: 1px dashed #e5e7eb; overflow: hidden;
+    }
+    .l2-inline-value code {
+      font-family: var(--th-mono); font-size: 11px; padding: 1px 6px;
+      border-radius: 4px; background: #f3f4f6; color: #1f2937;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+    }
+    .l2-item.is-changed .l2-inline-value { border-top-color: #fde68a; color: var(--th-warning-text); }
+    .l2-item.is-changed .l2-inline-value code { background: #fef3c7; color: #92400e; }
+
+    /* Right: De-noised Step Focus Card */
+    .report-result-detail {
+      border: 1px solid var(--th-border);
+      border-radius: var(--th-radius-lg);
+      background: var(--th-surface);
+      padding: 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow-y: auto;
+      max-height: 440px;
+    }
+    .detail-head {
+      display: flex; align-items: flex-start; justify-content: space-between;
+      gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--th-border);
+    }
+    .detail-title-main { font-size: 14px; font-weight: 700; color: var(--th-text); word-break: break-word; }
+    .detail-sub { margin-top: 3px; font-size: 12px; color: var(--th-text-muted); }
+
+    .kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .kv-card {
+      padding: 10px 12px; border-radius: 10px;
+      background: var(--th-surface-muted); border: 1px solid var(--th-border);
+    }
+    .kv-label { font-size: 11px; font-weight: 600; color: var(--th-text-muted); margin-bottom: 4px; }
+    .kv-val { font-family: var(--th-mono); font-size: 12px; color: var(--th-text); word-break: break-word; white-space: pre-wrap; }
+
+    .diff-box {
+      display: none;
+      background: var(--th-warning-bg);
+      border: 1px solid #fcd34d;
+      border-left: 4px solid var(--th-warning);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .diff-box.visible { display: block; }
+    .diff-box-title { font-size: 12px; font-weight: 700; color: var(--th-warning-text); margin-bottom: 8px; }
+    .diff-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .diff-col { background: rgba(255, 255, 255, 0.85); border: 1px solid #fde68a; border-radius: 8px; padding: 8px 10px; }
+    .diff-col-label { font-size: 11px; font-weight: 600; color: var(--th-text-muted); margin-bottom: 4px; }
+    .diff-col-val { font-family: var(--th-mono); font-size: 12px; word-break: break-word; }
+    .diff-col-val.expected { color: #64748b; text-decoration: line-through; }
+    .diff-col-val.actual { color: #b45309; font-weight: 700; }
+    .diff-reason { margin-top: 8px; font-size: 12px; color: var(--th-warning-text); }
+
+    .error-box {
+      display: none;
+      background: var(--th-danger-bg);
+      border: 1px solid #fecaca;
+      border-left: 4px solid var(--th-danger);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .error-box.visible { display: block; }
+    .error-box-title { font-size: 12px; font-weight: 700; color: var(--th-danger-text); margin-bottom: 6px; }
+    .error-box pre {
+      margin: 0; font-family: var(--th-mono); font-size: 11.5px;
+      color: #991b1b; white-space: pre-wrap; word-break: break-word;
+      max-height: 180px; overflow-y: auto;
+    }
+
+    details.raw-json {
+      border: 1px solid var(--th-border); border-radius: 10px;
+      background: var(--th-surface-muted); padding: 8px 12px;
+    }
+    details.raw-json summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--th-text-secondary); }
+    details.raw-json pre {
+      margin: 8px 0 0; font-family: var(--th-mono); font-size: 11px;
+      color: var(--th-text-secondary); white-space: pre-wrap; word-break: break-word;
+      max-height: 200px; overflow: auto;
+    }
+
+    /* Raw Source Script Viewer Tab (Midscene YAML / Playwright Script) */
+    .script-card {
+      background: var(--th-surface);
+      border: 1px solid var(--th-border);
+      border-radius: var(--th-radius-lg);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: var(--th-shadow);
+    }
+    .script-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--th-surface-muted);
+      border-bottom: 1px solid var(--th-border);
+      flex-wrap: wrap;
+    }
+    .script-file-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .script-lang-badge {
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      font-family: var(--th-mono);
+      background: var(--th-primary-soft);
+      color: var(--th-primary);
+    }
+    .script-path {
+      font-family: var(--th-mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--th-text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .script-lines-cnt {
+      font-size: 11.5px;
+      color: var(--th-text-muted);
+      font-family: var(--th-mono);
+    }
+    .script-code-scroll {
+      overflow: auto;
+      max-height: calc(100vh - 210px);
+      background: #ffffff;
+    }
+    .code-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--th-mono);
+      font-size: 12px;
+      line-height: 1.6;
+    }
+    .code-table tr:hover td { background: #f8fafc; }
+    .code-ln {
+      width: 46px;
+      min-width: 46px;
+      padding: 0 12px 0 10px;
+      text-align: right;
+      color: #9ca3af;
+      background: #fafafa;
+      border-right: 1px solid #eef0f3;
+      user-select: none;
+      vertical-align: top;
+    }
+    .code-line {
+      padding: 0 16px;
+      white-space: pre;
+      color: #18181b;
+    }
+    .tok-comment { color: #6b7280; font-style: italic; }
+    .tok-key { color: #4f46e5; font-weight: 600; }
+    .tok-kw { color: #7c3aed; font-weight: 600; }
+    .tok-str { color: #059669; }
+    .tok-num { color: #d97706; }
+
+    /* Secondary Tabs */
+    .info-card {
+      background: var(--th-surface);
+      border: 1px solid var(--th-border);
+      border-radius: var(--th-radius-md);
+      padding: 14px 16px;
+    }
+    .info-card h4 { margin: 0 0 10px; font-size: 13px; font-weight: 700; color: var(--th-text); }
+    .history-list { display: flex; flex-direction: column; gap: 8px; }
+    .history-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 12px; border-radius: 10px;
+      border: 1px solid var(--th-border); background: var(--th-surface-muted); gap: 10px;
+    }
+    .labels-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+    .label-chip {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; padding: 7px 10px; border-radius: 8px;
+      border: 1px solid var(--th-border); background: var(--th-surface-muted); font-size: 12px;
+    }
+    .label-chip span:first-child { color: var(--th-text-muted); font-weight: 600; }
+    .label-chip code { font-family: var(--th-mono); color: var(--th-text); }
+
+    .empty-stage { color: rgba(255, 255, 255, 0.72); font-size: 13px; padding: 20px; text-align: center; }
+
+    @media (max-width: 860px) {
+      .report-results-layout { grid-template-columns: 1fr; }
+      .diff-compare { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <!-- Single Unified Drawer Header -->
+    <header class="drawer-header">
+      <div class="header-top">
+        <div class="header-title-area">
+          <span class="tag" id="statusBadge">-</span>
+          <span class="case-title" id="caseTitle">正在加载用例回放...</span>
+        </div>
+        <div class="header-actions">
+          <span class="nav-counter" id="navCounter" style="display:none"></span>
+          <button class="btn btn-icon" id="prevCaseBtn" type="button" title="上一条用例" aria-label="上一条用例" style="display:none">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
+          </button>
+          <button class="btn btn-icon" id="nextCaseBtn" type="button" title="下一条用例" aria-label="下一条用例" style="display:none">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </button>
+          <button class="btn btn-close" id="closeDrawerBtn" type="button" title="关闭抽屉返回目录 (ESC)" aria-label="关闭抽屉" style="display:none">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="header-meta-row" id="headerMetaRow">
+        <span class="tag tag-engine" id="engineBadge">-</span>
+        <span class="tag tag-meta" id="moduleBadge" style="display:none"></span>
+        <span class="tag tag-meta" id="ownerBadge" style="display:none"></span>
+        <span class="tag tag-meta" id="durationBadge">0ms</span>
+        <span class="tag tag-meta" id="metricsBadge" style="display:none"></span>
+      </div>
+
+      <nav class="drawer-tabs" role="tablist">
+        <div class="tabs-left">
+          <button type="button" class="tab-btn active" data-tab="replay" role="tab">
+            <span>回放与步骤</span>
+            <span class="tab-count" id="tabStepsCount">0</span>
+          </button>
+          <button type="button" class="tab-btn" data-tab="script" role="tab">
+            <span>原始脚本</span>
+            <span class="tab-count" id="tabScriptLang">-</span>
+          </button>
+          <button type="button" class="tab-btn" data-tab="history" role="tab">
+            <span>历史趋势</span>
+            <span class="tab-count" id="tabHistoryCount">0</span>
+          </button>
+          <button type="button" class="tab-btn" data-tab="more" role="tab">
+            <span>更多信息</span>
+            <span class="tab-count" id="tabMoreCount">0</span>
+          </button>
+        </div>
+      </nav>
+    </header>
+
+    <!-- TAB 1: Replay Video + Failure Reason + Steps List & Diff -->
+    <div class="tab-pane active" id="pane-replay">
+      <section class="failure-banner" id="failureBanner">
+        <div class="failure-banner-head">
+          <div class="failure-banner-title">✖ 用例执行失败原因</div>
+          <button class="btn" id="jumpFailBtn" type="button" style="height:24px;font-size:11px;">定位到失败步骤</button>
+        </div>
+        <pre class="failure-banner-msg" id="failureBannerMsg"></pre>
+      </section>
+
+      <section class="video-card">
+        <div class="midscene-player-stage" id="playerStage">
+          <div class="empty-stage" id="emptyState">正在加载回放画面...</div>
+          <div class="phase-toggle" id="phaseToggle" style="display:none">
+            <button type="button" data-mode="before" class="active">操作前</button>
+            <button type="button" data-mode="after">操作后</button>
+          </div>
+          <button type="button" class="filmstrip-toggle-pill" id="toggleFilmstripBtn" title="展开/收起底部缩略图条">缩略图</button>
+
+          <div class="stage-viewport" id="viewportFrame" style="display:none">
+            <div class="camera-layer" id="cameraLayer">
+              <img class="stage-img-layer" id="stageImgPrev" alt="" style="opacity:0" />
+              <img class="stage-img-layer" id="stageImg" alt="Action screenshot" />
+              <div class="highlight-rect" id="highlightRect" style="display:none"></div>
+              <div class="highlight-center-box" id="highlightCenterBox" style="display:none"></div>
+              <div class="click-ripple" id="clickRipple"></div>
+            </div>
+
+            <!-- Midscene signature vibrant orange mouse pointer SVG (matching native Midscene player) -->
+            <div class="ms-cursor" id="cursorDot" style="display:none" aria-label="Mouse cursor">
+              <svg viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="msCursorGrad" x1="4" y1="2" x2="22" y2="30" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#FF7833" />
+                    <stop offset="100%" stop-color="#F24B05" />
+                  </linearGradient>
+                </defs>
+                <path
+                  d="M4.5 2.5L4.5 28.5L10.8 22.4L15.4 32.2L19.1 30.4L14.5 20.7L23.5 20.5L4.5 2.5Z"
+                  fill="url(#msCursorGrad)"
+                  stroke="#FFFFFF"
+                  stroke-width="2"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </div>
+          </div>
+
+          <div class="player-subtitle" id="subtitleOverlay" style="display:none">
+            <span class="player-subtitle-badge" id="subtitleBadge">ACTION</span>
+            <span class="player-subtitle-text" id="subtitleText"></span>
+          </div>
+
+          <div class="control-bar" id="controlBar">
+            <button class="status-icon" id="playBtn" type="button" title="播放 / 暂停 (Space)">▶</button>
+            <span class="time-display" id="timeDisplay">00:00 / 00:00</span>
+            <div class="seek-bar-track" id="seekTrack" role="slider" aria-label="回放进度条">
+              <div class="seek-bar-fill" id="seekFill" style="width:0%"></div>
+              <div class="seek-bar-knob" id="seekKnob" style="left:0%"></div>
+              <div id="chapterMarkers"></div>
+            </div>
+            <button class="status-icon" id="prevBtn" type="button" title="上一步 (←)">⏮</button>
+            <button class="status-icon" id="nextBtn" type="button" title="下一步 (→)">⏭</button>
+            <div class="settings-wrap">
+              <button class="status-icon" id="settingsBtn" type="button" title="播放设置">⚙</button>
+              <div class="settings-popover" id="settingsPopover">
+                <div class="settings-row">
+                  <span>聚焦光标缩放 (Auto Zoom)</span>
+                  <input type="checkbox" id="focusZoomChk" checked />
+                </div>
+                <div class="settings-row">
+                  <span>显示操作字幕</span>
+                  <input type="checkbox" id="subtitleChk" checked />
+                </div>
+                <div class="settings-divider"></div>
+                <div style="font-size:11px;color:#6b7280;padding:4px 8px;font-weight:600;">播放倍速</div>
+                <div class="speed-opt" data-speed="0.5">0.5x</div>
+                <div class="speed-opt active" data-speed="1">1.0x</div>
+                <div class="speed-opt" data-speed="1.5">1.5x</div>
+                <div class="speed-opt" data-speed="2">2.0x</div>
+              </div>
+            </div>
+            <button class="status-icon" id="stageFullscreenBtn" type="button" title="视频全屏">⛶</button>
+          </div>
+        </div>
+
+        <div class="filmstrip hidden" id="timelineBar"></div>
+      </section>
+
+      <section class="steps-section">
+        <div class="steps-toolbar">
+          <div class="steps-heading">
+            <span>执行步骤</span>
+            <span class="tag tag-meta" id="stepsCountBadge">0 步</span>
+            <span class="tag" id="changedCountBadge" style="display:none;background:#fef3c7;color:#b45309;border:1px solid #fcd34d;">0 项变更</span>
+            <span class="tag" id="failedCountBadge" style="display:none;background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;">0 项失败</span>
+          </div>
+        </div>
+
+        <div class="report-results-layout">
+          <div class="report-results-list" id="stepsList"></div>
+
+          <div class="report-result-detail" id="detailPanel">
+            <div class="detail-head">
+              <div>
+                <div class="detail-title-main" id="detailTitle">请选择左侧步骤查看执行详情</div>
+                <div class="detail-sub" id="detailSub">-</div>
+              </div>
+              <span class="tag tag-meta" id="detailTimeTag">00:00</span>
+            </div>
+
+            <div class="error-box" id="inspErrorWrap">
+              <div class="error-box-title">✖ 步骤执行失败信息</div>
+              <pre id="inspError"></pre>
+            </div>
+
+            <div class="diff-box" id="diffBox">
+              <div class="diff-box-title">⚠ 本次执行目标/值与原本预期不一致（已标黄提示）</div>
+              <div class="diff-compare">
+                <div class="diff-col">
+                  <div class="diff-col-label">原本预期 / Prompt / 目标元素</div>
+                  <div class="diff-col-val expected" id="diffExpected">-</div>
+                </div>
+                <div class="diff-col">
+                  <div class="diff-col-label">本次实际执行值 / 命中元素</div>
+                  <div class="diff-col-val actual" id="diffActual">-</div>
+                </div>
+              </div>
+              <div class="diff-reason" id="diffReason"></div>
+            </div>
+
+            <div class="kv-grid">
+              <div class="kv-card">
+                <div class="kv-label">当次执行值</div>
+                <div class="kv-val" id="detailActualVal">-</div>
+              </div>
+              <div class="kv-card">
+                <div class="kv-label">所属业务步骤</div>
+                <div class="kv-val" id="detailL1Step">-</div>
+              </div>
+              <div class="kv-card">
+                <div class="kv-label">动作类型与耗时</div>
+                <div class="kv-val" id="detailActionMeta">-</div>
+              </div>
+              <div class="kv-card">
+                <div class="kv-label">页面 URL</div>
+                <div class="kv-val" id="detailUrl">-</div>
+              </div>
+            </div>
+
+            <details class="raw-json" id="rawJsonDetails">
+              <summary>展开查看原始参数与上下文 JSON</summary>
+              <pre id="inspDetails">{}</pre>
+            </details>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB 2: Original Midscene YAML / Playwright Script -->
+    <div class="tab-pane" id="pane-script">
+      <div class="script-card">
+        <div class="script-header">
+          <div class="script-file-meta">
+            <span class="script-lang-badge" id="scriptLangBadge">-</span>
+            <span class="script-path" id="scriptFilePath">-</span>
+            <span class="script-lines-cnt" id="scriptLinesCnt"></span>
+          </div>
+          <button class="btn" id="copyScriptBtn" type="button">复制脚本</button>
+        </div>
+        <div class="script-code-scroll" id="scriptCodeContainer">
+          <div style="padding:24px;text-align:center;color:#6b7280;font-size:12.5px;">暂无原始脚本内容</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: Case History Trend -->
+    <div class="tab-pane" id="pane-history">
+      <div class="info-card">
+        <h4>历史执行趋势</h4>
+        <div class="history-list" id="historyList">
+          <div style="color:#6b7280;font-size:12px;">暂无历史执行记录</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: Secondary Metadata -->
+    <div class="tab-pane" id="pane-more">
+      <div class="info-card">
+        <h4>用例路径与基础信息</h4>
+        <div class="kv-grid" id="moreBasicGrid"></div>
+      </div>
+      <div class="info-card">
+        <h4>全部标签 (Labels)</h4>
+        <div class="labels-grid" id="moreLabelsGrid"></div>
+      </div>
+      <div class="info-card" id="moreParamsCard" style="display:none">
+        <h4>运行参数与重试记录</h4>
+        <div class="labels-grid" id="moreParamsGrid"></div>
+      </div>
+      <div class="info-card" id="moreAttachmentsCard" style="display:none">
+        <h4>附件</h4>
+        <div class="history-list" id="moreAttachmentsList"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      const dataParam = params.get('data');
+      const allureParam = params.get('allure');
+      const autoPlay = params.get('auto-play') === '1';
+      const inDrawer = params.get('in-drawer') === '1';
+      const caseIdxParam = Number(params.get('case-index') || '0');
+      const caseTotalParam = Number(params.get('case-total') || '0');
+
+      const STEP_SLOT_MS = 1500; // Each action occupies a smooth 1.5s continuous timeline slot
+      const POINTER_PHASE = 0.375; // Match Midscene StepScene POINTER_PHASE = 0.375
+      const CROSSFADE_START = 0.62;
+      const CROSSFADE_END = 0.84;
+
+      const state = {
+        payload: null,
+        allureData: null,
+        flatEvents: [],
+        segments: [], // Precomputed continuous camera & pointer keyframes per event
+        totalMs: 1500,
+        currentMs: 0,
+        currentIndex: -1,
+        manualPhase: null, // 'before' | 'after' | null (auto)
+        playing: false,
+        speed: 1,
+        filter: 'all',
+        rafId: null,
+        lastTickTs: 0,
+        subtitleVisible: true,
+        focusZoom: true, // Midscene default: smooth focus on cursor
+        draggingSeek: false,
+        stageWidth: 0,
+        stageHeight: 0,
+        imgW: 1280,
+        imgH: 720,
+        lastSrcMain: '',
+        lastSrcPrev: '',
+      };
+
+      const el = {
+        caseTitle: document.getElementById('caseTitle'),
+        engineBadge: document.getElementById('engineBadge'),
+        moduleBadge: document.getElementById('moduleBadge'),
+        ownerBadge: document.getElementById('ownerBadge'),
+        statusBadge: document.getElementById('statusBadge'),
+        durationBadge: document.getElementById('durationBadge'),
+        metricsBadge: document.getElementById('metricsBadge'),
+        navCounter: document.getElementById('navCounter'),
+        prevCaseBtn: document.getElementById('prevCaseBtn'),
+        nextCaseBtn: document.getElementById('nextCaseBtn'),
+        closeDrawerBtn: document.getElementById('closeDrawerBtn'),
+        tabStepsCount: document.getElementById('tabStepsCount'),
+        tabScriptLang: document.getElementById('tabScriptLang'),
+        tabHistoryCount: document.getElementById('tabHistoryCount'),
+        tabMoreCount: document.getElementById('tabMoreCount'),
+        scriptLangBadge: document.getElementById('scriptLangBadge'),
+        scriptFilePath: document.getElementById('scriptFilePath'),
+        scriptLinesCnt: document.getElementById('scriptLinesCnt'),
+        copyScriptBtn: document.getElementById('copyScriptBtn'),
+        scriptCodeContainer: document.getElementById('scriptCodeContainer'),
+        failureBanner: document.getElementById('failureBanner'),
+        failureBannerMsg: document.getElementById('failureBannerMsg'),
+        jumpFailBtn: document.getElementById('jumpFailBtn'),
+        playerStage: document.getElementById('playerStage'),
+        emptyState: document.getElementById('emptyState'),
+        phaseToggle: document.getElementById('phaseToggle'),
+        viewportFrame: document.getElementById('viewportFrame'),
+        cameraLayer: document.getElementById('cameraLayer'),
+        stageImgPrev: document.getElementById('stageImgPrev'),
+        stageImg: document.getElementById('stageImg'),
+        highlightRect: document.getElementById('highlightRect'),
+        highlightCenterBox: document.getElementById('highlightCenterBox'),
+        clickRipple: document.getElementById('clickRipple'),
+        cursorDot: document.getElementById('cursorDot'),
+        subtitleOverlay: document.getElementById('subtitleOverlay'),
+        subtitleBadge: document.getElementById('subtitleBadge'),
+        subtitleText: document.getElementById('subtitleText'),
+        playBtn: document.getElementById('playBtn'),
+        prevBtn: document.getElementById('prevBtn'),
+        nextBtn: document.getElementById('nextBtn'),
+        timeDisplay: document.getElementById('timeDisplay'),
+        seekTrack: document.getElementById('seekTrack'),
+        seekFill: document.getElementById('seekFill'),
+        seekKnob: document.getElementById('seekKnob'),
+        chapterMarkers: document.getElementById('chapterMarkers'),
+        settingsBtn: document.getElementById('settingsBtn'),
+        settingsPopover: document.getElementById('settingsPopover'),
+        focusZoomChk: document.getElementById('focusZoomChk'),
+        subtitleChk: document.getElementById('subtitleChk'),
+        timelineBar: document.getElementById('timelineBar'),
+        stepsList: document.getElementById('stepsList'),
+        stepsCountBadge: document.getElementById('stepsCountBadge'),
+        changedCountBadge: document.getElementById('changedCountBadge'),
+        failedCountBadge: document.getElementById('failedCountBadge'),
+        detailTitle: document.getElementById('detailTitle'),
+        detailSub: document.getElementById('detailSub'),
+        detailTimeTag: document.getElementById('detailTimeTag'),
+        inspErrorWrap: document.getElementById('inspErrorWrap'),
+        inspError: document.getElementById('inspError'),
+        diffBox: document.getElementById('diffBox'),
+        diffExpected: document.getElementById('diffExpected'),
+        diffActual: document.getElementById('diffActual'),
+        diffReason: document.getElementById('diffReason'),
+        detailActualVal: document.getElementById('detailActualVal'),
+        detailL1Step: document.getElementById('detailL1Step'),
+        detailActionMeta: document.getElementById('detailActionMeta'),
+        detailUrl: document.getElementById('detailUrl'),
+        inspDetails: document.getElementById('inspDetails'),
+      };
+
+      if (inDrawer) {
+        el.closeDrawerBtn.style.display = 'inline-flex';
+        el.closeDrawerBtn.addEventListener('click', () => {
+          window.parent.postMessage({ type: 'e2e-drawer-close' }, '*');
+        });
+        if (caseTotalParam > 1) {
+          el.navCounter.style.display = 'inline';
+          el.navCounter.textContent = `${caseIdxParam + 1} / ${caseTotalParam}`;
+          el.prevCaseBtn.style.display = 'inline-flex';
+          el.nextCaseBtn.style.display = 'inline-flex';
+          el.prevCaseBtn.disabled = caseIdxParam <= 0;
+          el.nextCaseBtn.disabled = caseIdxParam >= caseTotalParam - 1;
+          el.prevCaseBtn.addEventListener('click', () =>
+            window.parent.postMessage({ type: 'e2e-drawer-nav', delta: -1 }, '*'),
+          );
+          el.nextCaseBtn.addEventListener('click', () =>
+            window.parent.postMessage({ type: 'e2e-drawer-nav', delta: 1 }, '*'),
+          );
+        }
+      }
+
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = btn.dataset.tab;
+          document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+          document.querySelectorAll('.tab-pane').forEach((p) => {
+            p.classList.toggle('active', p.id === 'pane-' + target);
+          });
+          if (target === 'replay') setTimeout(() => { updateStageViewportBox(); renderAtTime(state.currentMs); }, 40);
+        });
+      });
+
+      function easeOutCubic(t) {
+        const clamped = Math.max(0, Math.min(1, t));
+        return 1 - Math.pow(1 - clamped, 3);
+      }
+
+      function easeInOutQuad(t) {
+        const c = Math.max(0, Math.min(1, t));
+        return c < 0.5 ? 2 * c * c : 1 - Math.pow(-2 * c + 2, 2) / 2;
+      }
+
+      function formatMs(ms) {
+        if (!Number.isFinite(ms)) return '0ms';
+        if (ms < 1000) return Math.round(ms) + 'ms';
+        return (ms / 1000).toFixed(2) + 's';
+      }
+
+      function formatSec(sec) {
+        const s = Math.max(0, Math.floor(sec));
+        const m = Math.floor(s / 60);
+        const r = s % 60;
+        return String(m).padStart(2, '0') + ':' + String(r).padStart(2, '0');
+      }
+
+      function formatDateTime(ts) {
+        if (!ts) return '-';
+        try { return new Date(ts).toLocaleString('zh-CN', { hour12: false }); }
+        catch { return String(ts); }
+      }
+
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      /** Exact Midscene cameraStateForRect algorithm (from replay-scripts.ts) */
+      function cameraStateForRect(rect, imageWidth, imageHeight) {
+        const canvasRatio = imageWidth / imageHeight;
+        const rectW = Math.max(rect.width || 40, 24);
+        const rectH = Math.max(rect.height || 40, 24);
+        const rectRatio = rectW / rectH;
+        const rectWidthOnPage = rectRatio >= canvasRatio ? rectW : (rectH / imageHeight) * imageWidth;
+        const pad = rectWidthOnPage > 400 ? 0.14 : rectWidthOnPage > 50 ? 0.24 : 0.32;
+        // Cap max zoom to ~1.65x so page context always stays readable
+        const minCamWidth = imageWidth * 0.6;
+        const cameraWidth = Math.max(
+          minCamWidth,
+          Math.min(imageWidth, rectWidthOnPage + imageWidth * pad * 2),
+        );
+        const cameraHeight = cameraWidth * (imageHeight / imageWidth);
+        let left = Math.min(rect.left - (cameraWidth - rectW) / 2, imageWidth - cameraWidth);
+        left = Math.max(left, 0);
+        let top = Math.min(rect.top - (cameraHeight - rectH) / 2, imageHeight - cameraHeight);
+        top = Math.max(top, 0);
+        return { left, top, width: cameraWidth };
+      }
+
+      /** Build continuous keyframe segments linking pointer & camera from previous action to current */
+      function buildSegments(flatEvents) {
+        const segments = [];
+        let baseW = 1280;
+        let baseH = 720;
+        for (const item of flatEvents) {
+          const vp = item.event.viewport || item.event.beforeScreenshot || item.event.afterScreenshot;
+          if (vp && vp.width && vp.height) {
+            baseW = vp.width;
+            baseH = vp.height;
+            break;
+          }
+        }
+        state.imgW = baseW;
+        state.imgH = baseH;
+
+        let prevCam = {
+          left: 0,
+          top: 0,
+          width: baseW,
+          pointerLeft: Math.round(baseW * 0.5),
+          pointerTop: Math.round(baseH * 0.5),
+          hasPointer: false,
+        };
+
+        flatEvents.forEach((item, idx) => {
+          const ev = item.event;
+          const imgW = (ev.viewport && ev.viewport.width) || (ev.beforeScreenshot && ev.beforeScreenshot.width) || baseW;
+          const imgH = (ev.viewport && ev.viewport.height) || (ev.beforeScreenshot && ev.beforeScreenshot.height) || baseH;
+          const h = ev.highlight;
+
+          let targetPointerLeft = prevCam.pointerLeft;
+          let targetPointerTop = prevCam.pointerTop;
+          let hasPointer = prevCam.hasPointer;
+          let targetRect = null;
+          let targetCam = { left: 0, top: 0, width: imgW };
+
+          if (h && Array.isArray(h.center) && h.center.length === 2) {
+            targetPointerLeft = h.center[0];
+            targetPointerTop = h.center[1];
+            hasPointer = true;
+          } else if (h && h.rect && h.rect.width > 0) {
+            targetPointerLeft = h.rect.left + h.rect.width / 2;
+            targetPointerTop = h.rect.top + h.rect.height / 2;
+            hasPointer = true;
+          }
+
+          if (h && h.rect && h.rect.width > 0 && h.rect.height > 0) {
+            targetRect = h.rect;
+            targetCam = cameraStateForRect(h.rect, imgW, imgH);
+          } else if (h && Array.isArray(h.center) && h.center.length === 2) {
+            targetRect = { left: h.center[0] - 28, top: h.center[1] - 18, width: 56, height: 36 };
+            targetCam = cameraStateForRect(targetRect, imgW, imgH);
+          }
+
+          const endCam = {
+            left: targetCam.left,
+            top: targetCam.top,
+            width: targetCam.width,
+            pointerLeft: targetPointerLeft,
+            pointerTop: targetPointerTop,
+            hasPointer,
+          };
+
+          segments.push({
+            index: idx,
+            startMs: idx * STEP_SLOT_MS,
+            endMs: (idx + 1) * STEP_SLOT_MS,
+            durationMs: STEP_SLOT_MS,
+            imgW,
+            imgH,
+            startCam: { ...prevCam },
+            endCam,
+            targetRect,
+            hasHighlight: Boolean(h && (h.rect || h.center)),
+            isClickLike: ['click', 'dblclick', 'tap', 'fill', 'check', 'uncheck', 'hover', 'locate'].some((k) =>
+              String(ev.actionType || '').toLowerCase().includes(k),
+            ),
+          });
+
+          prevCam = endCam;
+        });
+
+        state.segments = segments;
+        state.totalMs = Math.max(STEP_SLOT_MS, segments.length * STEP_SLOT_MS);
+      }
+
+      function updateStageViewportBox() {
+        const stageRect = el.playerStage.getBoundingClientRect();
+        if (!stageRect.width || !stageRect.height) return;
+        const aspect = state.imgW / state.imgH;
+        const stageAspect = stageRect.width / stageRect.height;
+        let contentW, contentH;
+        if (stageAspect > aspect) {
+          contentH = stageRect.height;
+          contentW = contentH * aspect;
+        } else {
+          contentW = stageRect.width;
+          contentH = contentW / aspect;
+        }
+        state.stageWidth = contentW;
+        state.stageHeight = contentH;
+        el.viewportFrame.style.width = Math.round(contentW) + 'px';
+        el.viewportFrame.style.height = Math.round(contentH) + 'px';
+      }
+
+      /** Core 60fps Midscene-faithful frame renderer */
+      function renderAtTime(timeMs) {
+        if (state.segments.length === 0) return;
+        const clampedMs = Math.max(0, Math.min(timeMs, state.totalMs));
+        state.currentMs = clampedMs;
+
+        let segIdx = Math.floor(clampedMs / STEP_SLOT_MS);
+        if (segIdx >= state.segments.length) segIdx = state.segments.length - 1;
+        const seg = state.segments[segIdx];
+        const item = state.flatEvents[segIdx];
+        const ev = item.event;
+        const rawProgress = Math.max(0, Math.min(1, (clampedMs - seg.startMs) / seg.durationMs));
+
+        // Update step sidebar & detail card only when active step index changes
+        if (state.currentIndex !== segIdx) {
+          state.currentIndex = segIdx;
+          syncStepUiForIndex(segIdx);
+        }
+
+        // Update progress bar continuously at 60fps!
+        const globalPct = state.totalMs > 0 ? (clampedMs / state.totalMs) * 100 : 0;
+        el.seekFill.style.width = globalPct + '%';
+        el.seekKnob.style.left = globalPct + '%';
+        el.timeDisplay.textContent =
+          formatSec(clampedMs / 1000) + ' / ' + formatSec(state.totalMs / 1000);
+
+        const beforeShot = ev.beforeScreenshot;
+        const afterShot = ev.afterScreenshot;
+        const hasBefore = Boolean(beforeShot);
+        const hasAfter = Boolean(afterShot);
+
+        el.phaseToggle.style.display = hasBefore || hasAfter ? 'inline-flex' : 'none';
+        const effectiveAfter =
+          state.manualPhase === 'after'
+            ? true
+            : state.manualPhase === 'before'
+              ? false
+              : rawProgress >= CROSSFADE_END;
+
+        el.phaseToggle.querySelectorAll('button').forEach((b) => {
+          b.classList.toggle('active', b.dataset.mode === (effectiveAfter ? 'after' : 'before'));
+          b.disabled =
+            (b.dataset.mode === 'before' && !hasBefore) ||
+            (b.dataset.mode === 'after' && !hasAfter);
+        });
+
+        if (!hasBefore && !hasAfter) {
+          el.viewportFrame.style.display = 'none';
+          el.emptyState.style.display = 'block';
+          el.emptyState.textContent = '该步骤无页面截图（纯脚本或非 UI 阶段）';
+          return;
+        }
+
+        el.emptyState.style.display = 'none';
+        el.viewportFrame.style.display = 'block';
+        if (!state.stageWidth) updateStageViewportBox();
+
+        // Crossfade between Before and After screenshot (matches Midscene CROSSFADE_FRAMES)
+        let crossfadeAlpha = 0;
+        if (state.manualPhase === 'after' && hasAfter) {
+          crossfadeAlpha = 1;
+        } else if (state.manualPhase === 'before' && hasBefore) {
+          crossfadeAlpha = 0;
+        } else if (hasBefore && hasAfter) {
+          if (rawProgress <= CROSSFADE_START) crossfadeAlpha = 0;
+          else if (rawProgress >= CROSSFADE_END) crossfadeAlpha = 1;
+          else crossfadeAlpha = (rawProgress - CROSSFADE_START) / (CROSSFADE_END - CROSSFADE_START);
+        } else if (hasAfter) {
+          crossfadeAlpha = 1;
+        }
+
+        const prevSrc = hasBefore ? beforeShot.path : afterShot.path;
+        const mainSrc = hasAfter ? afterShot.path : beforeShot.path;
+        if (state.lastSrcPrev !== prevSrc) {
+          state.lastSrcPrev = prevSrc;
+          el.stageImgPrev.src = prevSrc;
+        }
+        if (state.lastSrcMain !== mainSrc) {
+          state.lastSrcMain = mainSrc;
+          el.stageImg.src = mainSrc;
+        }
+        if (hasBefore && hasAfter) {
+          el.stageImgPrev.style.opacity = String(1 - crossfadeAlpha);
+          el.stageImg.style.opacity = String(crossfadeAlpha);
+        } else {
+          el.stageImgPrev.style.opacity = '0';
+          el.stageImg.style.opacity = '1';
+        }
+
+        // Midscene continuous pointer glide (Phase 1: 0 -> POINTER_PHASE) & camera auto-zoom (Phase 2)
+        const pT = easeOutCubic(rawProgress / POINTER_PHASE);
+        const cT =
+          rawProgress <= POINTER_PHASE * 0.5
+            ? 0
+            : easeInOutQuad((rawProgress - POINTER_PHASE * 0.5) / (0.62 - POINTER_PHASE * 0.5));
+
+        const pointerLeft =
+          seg.startCam.pointerLeft + (seg.endCam.pointerLeft - seg.startCam.pointerLeft) * pT;
+        const pointerTop =
+          seg.startCam.pointerTop + (seg.endCam.pointerTop - seg.startCam.pointerTop) * pT;
+
+        const useZoom = state.focusZoom && seg.hasHighlight;
+        const camLeft = useZoom
+          ? seg.startCam.left + (seg.endCam.left - seg.startCam.left) * cT
+          : 0;
+        const camTop = useZoom
+          ? seg.startCam.top + (seg.endCam.top - seg.startCam.top) * cT
+          : 0;
+        const camWidth = useZoom
+          ? seg.startCam.width + (seg.endCam.width - seg.startCam.width) * cT
+          : seg.imgW;
+
+        const w = state.stageWidth || 640;
+        const h = state.stageHeight || 360;
+        const zoom = seg.imgW / camWidth;
+        const scaleX = w / seg.imgW;
+        const scaleY = h / seg.imgH;
+        const tx = -camLeft * scaleX;
+        const ty = -camTop * scaleY;
+        el.cameraLayer.style.transform = `scale(${zoom}) translate(${tx}px, ${ty}px)`;
+
+        // Render Midscene orange highlight box (#fd5907) + center anchor box
+        const highlightAlpha =
+          !seg.hasHighlight || crossfadeAlpha > 0.75
+            ? 0
+            : rawProgress < 0.15
+              ? rawProgress / 0.15
+              : rawProgress > CROSSFADE_START
+                ? Math.max(0, 1 - (rawProgress - CROSSFADE_START) / 0.18)
+                : 1;
+
+        if (seg.targetRect && highlightAlpha > 0.01) {
+          el.highlightRect.style.display = 'block';
+          el.highlightRect.style.opacity = String(highlightAlpha);
+          el.highlightRect.className =
+            'highlight-rect' +
+            (ev.status === 'failed'
+              ? ' is-failed'
+              : ev.valueChanged
+                ? ' is-changed'
+                : '');
+          el.highlightRect.style.left = seg.targetRect.left * scaleX + 'px';
+          el.highlightRect.style.top = seg.targetRect.top * scaleY + 'px';
+          el.highlightRect.style.width = seg.targetRect.width * scaleX + 'px';
+          el.highlightRect.style.height = seg.targetRect.height * scaleY + 'px';
+
+          el.highlightCenterBox.style.display = 'block';
+          el.highlightCenterBox.style.opacity = String(highlightAlpha);
+          el.highlightCenterBox.style.left = seg.endCam.pointerLeft * scaleX + 'px';
+          el.highlightCenterBox.style.top = seg.endCam.pointerTop * scaleY + 'px';
+        } else {
+          el.highlightRect.style.display = 'none';
+          el.highlightCenterBox.style.display = 'none';
+        }
+
+        // Render continuous macOS-style mouse arrow pointer (mapped into viewport coordinates)
+        const camH = camWidth * (seg.imgH / seg.imgW);
+        const ptrX = ((pointerLeft - camLeft) / camWidth) * w;
+        const ptrY = ((pointerTop - camTop) / camH) * h;
+
+        if (seg.endCam.hasPointer) {
+          el.cursorDot.style.display = 'block';
+          // Hotspot offset (4, 3) aligns the arrow tip precisely on target coordinate
+          el.cursorDot.style.left = ptrX - 4 + 'px';
+          el.cursorDot.style.top = ptrY - 3 + 'px';
+
+          // Subtle click press animation right as cursor arrives at target (~0.42 -> 0.56)
+          let cursorScale = 1;
+          if (seg.isClickLike && rawProgress >= 0.4 && rawProgress <= 0.58) {
+            const clickT = (rawProgress - 0.4) / 0.18;
+            cursorScale = 1 - 0.16 * Math.sin(clickT * Math.PI);
+            el.clickRipple.style.left = seg.endCam.pointerLeft * scaleX + 'px';
+            el.clickRipple.style.top = seg.endCam.pointerTop * scaleY + 'px';
+            el.clickRipple.style.opacity = String(Math.max(0, 0.85 * (1 - clickT)));
+            el.clickRipple.style.transform = `scale(${0.4 + clickT * 1.45})`;
+          } else {
+            el.clickRipple.style.opacity = '0';
+          }
+          el.cursorDot.style.transform = `scale(${cursorScale})`;
+        } else {
+          el.cursorDot.style.display = 'none';
+          el.clickRipple.style.opacity = '0';
+        }
+      }
+
+      function syncStepUiForIndex(idx) {
+        const item = state.flatEvents[idx];
+        if (!item) return;
+        const ev = item.event;
+
+        el.subtitleOverlay.style.display = state.subtitleVisible ? 'inline-flex' : 'none';
+        el.subtitleBadge.textContent = ev.actionType.toUpperCase();
+        el.subtitleBadge.className =
+          'player-subtitle-badge' +
+          (ev.status === 'failed'
+            ? ' is-failed'
+            : ev.valueChanged
+              ? ' is-changed'
+              : '');
+        el.subtitleText.textContent =
+          `[${item.step.title}] ${ev.title}` +
+          (ev.actualValue ? ` → ${ev.actualValue}` : '');
+
+        el.detailTitle.textContent = `#${idx + 1} ${ev.title}`;
+        el.detailSub.textContent = `来源: ${ev.source.toUpperCase()} · 状态: ${ev.status.toUpperCase()}`;
+        el.detailTimeTag.textContent = `时间节点 ${formatSec((idx * STEP_SLOT_MS) / 1000)}`;
+
+        const errText = ev.error || (item.step.status === 'failed' ? item.step.error?.message : '');
+        if (ev.status === 'failed' || errText) {
+          el.inspErrorWrap.classList.add('visible');
+          el.inspError.textContent = errText || '该步骤执行失败';
+        } else {
+          el.inspErrorWrap.classList.remove('visible');
+        }
+
+        if (ev.valueChanged) {
+          el.diffBox.classList.add('visible');
+          el.diffExpected.textContent = ev.expectedTarget || '-';
+          el.diffActual.textContent = ev.actualValue || '-';
+          el.diffReason.textContent = ev.changeReason || '本次执行与原本预期/提示存在变化';
+        } else {
+          el.diffBox.classList.remove('visible');
+        }
+
+        el.detailActualVal.textContent =
+          ev.actualValue || ev.details?.inputValue || ev.details?.targetUrl || '(无额外值)';
+        el.detailL1Step.textContent = item.step.title;
+        el.detailActionMeta.textContent = `${ev.actionType} · ${formatMs(ev.durationMs)}`;
+        el.detailUrl.textContent = ev.url || '-';
+        el.inspDetails.textContent = JSON.stringify(ev.details || {}, null, 2);
+
+        document.querySelectorAll('.timeline-frame').forEach((n) => {
+          const active = Number(n.dataset.index) === idx;
+          n.classList.toggle('active', active);
+          if (active && el.timelineBar && !el.timelineBar.classList.contains('hidden')) {
+            const targetLeft = n.offsetLeft - el.timelineBar.clientWidth / 2 + n.clientWidth / 2;
+            el.timelineBar.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+          }
+        });
+        document.querySelectorAll('.l2-item').forEach((n) => {
+          const active = Number(n.dataset.index) === idx;
+          n.classList.toggle('active', active);
+          if (active && el.stepsList) {
+            const listRect = el.stepsList.getBoundingClientRect();
+            const itemRect = n.getBoundingClientRect();
+            if (itemRect.top < listRect.top || itemRect.bottom > listRect.bottom) {
+              el.stepsList.scrollTop += itemRect.top - listRect.top - 24;
+            }
+          }
+        });
+      }
+
+      /** Jump cleanly to a specific step's action-focus instant (cursor arrived + Midscene highlight visible!) */
+      function jumpToStep(idx, phaseMode) {
+        if (state.segments.length === 0) return;
+        const clamped = Math.max(0, Math.min(idx, state.segments.length - 1));
+        state.manualPhase = phaseMode || null;
+        // 0.48 lands right when mouse cursor arrived at target & Midscene orange box is at full clarity
+        const targetMs =
+          phaseMode === 'after'
+            ? clamped * STEP_SLOT_MS + STEP_SLOT_MS * 0.9
+            : clamped * STEP_SLOT_MS + STEP_SLOT_MS * 0.48;
+        renderAtTime(targetMs);
+      }
+
+      function tickPlayback(now) {
+        if (!state.playing) return;
+        if (!state.lastTickTs) state.lastTickTs = now;
+        const dt = (now - state.lastTickTs) * state.speed;
+        state.lastTickTs = now;
+        state.manualPhase = null;
+
+        const nextMs = state.currentMs + dt;
+        if (nextMs >= state.totalMs) {
+          renderAtTime(state.totalMs - 1);
+          stopPlayback();
+          return;
+        }
+        renderAtTime(nextMs);
+        state.rafId = requestAnimationFrame(tickPlayback);
+      }
+
+      function startPlayback() {
+        if (state.segments.length === 0) return;
+        if (state.currentMs >= state.totalMs - 30) {
+          state.currentMs = 0;
+        }
+        state.manualPhase = null;
+        state.playing = true;
+        state.lastTickTs = 0;
+        el.playBtn.textContent = '⏸';
+        state.rafId = requestAnimationFrame(tickPlayback);
+      }
+
+      function stopPlayback() {
+        state.playing = false;
+        el.playBtn.textContent = '▶';
+        if (state.rafId) {
+          cancelAnimationFrame(state.rafId);
+          state.rafId = null;
+        }
+      }
+
+      function flattenPayload(payload) {
+        const list = [];
+        for (const step of payload.steps || []) {
+          for (const ev of step.events || []) {
+            list.push({ step, event: ev });
+          }
+        }
+        return list;
+      }
+
+      function renderHeaderAndFailure() {
+        const p = state.payload;
+        el.caseTitle.textContent = p.name || p.fullName || '用例回放';
+        el.engineBadge.textContent = p.engine === 'midscene-yaml' ? 'Midscene YAML' : 'Playwright';
+        const status = p.status || 'unknown';
+        el.statusBadge.textContent = status === 'passed' ? '通过' : status === 'failed' ? '失败' : status.toUpperCase();
+        el.statusBadge.className = 'tag tag-' + status;
+        el.durationBadge.textContent = formatMs(p.durationMs);
+
+        const mod = p.metadata?.module || state.allureData?.labels?.find((l) => l.name === 'module')?.value;
+        const owner = p.metadata?.owner || state.allureData?.labels?.find((l) => l.name === 'owner')?.value;
+        if (mod) { el.moduleBadge.style.display = 'inline-flex'; el.moduleBadge.textContent = '模块: ' + mod; }
+        if (owner) { el.ownerBadge.style.display = 'inline-flex'; el.ownerBadge.textContent = '负责人: ' + owner; }
+        if (p.metrics && p.metrics.modelCallCount) {
+          el.metricsBadge.style.display = 'inline-flex';
+          el.metricsBadge.textContent = 'AI ' + p.metrics.modelCallCount + ' calls · ' + (p.metrics.totalTokens || 0) + ' tok';
+        }
+
+        const failErr = p.error?.message || (p.steps || []).find((s) => s.status === 'failed')?.error?.message;
+        if (status === 'failed' || status === 'broken' || failErr) {
+          el.failureBanner.classList.add('visible');
+          el.failureBannerMsg.textContent = failErr || '用例执行失败，请查看下方标红步骤详情';
+        } else {
+          el.failureBanner.classList.remove('visible');
+        }
+
+        const total = state.flatEvents.length;
+        const changedCount = state.flatEvents.filter((x) => x.event.valueChanged).length;
+        const failedCount = state.flatEvents.filter((x) => x.event.status === 'failed').length;
+        el.stepsCountBadge.textContent = total + ' 步';
+        el.tabStepsCount.textContent = String(total);
+        if (changedCount > 0) { el.changedCountBadge.style.display = 'inline-flex'; el.changedCountBadge.textContent = changedCount + ' 项变更'; }
+        if (failedCount > 0) { el.failedCountBadge.style.display = 'inline-flex'; el.failedCountBadge.textContent = failedCount + ' 项失败'; }
+      }
+
+      function highlightSourceLine(line, lang) {
+        const escaped = escapeHtml(line);
+        if (lang === 'yaml') {
+          if (/^\s*#/.test(line)) return `<span class="tok-comment">${escaped}</span>`;
+          return escaped
+            .replace(/^(\s*-?\s*)([A-Za-z0-9_.-]+)(\s*:)(.*)$/, (_, lead, key, colon, rest) => {
+              const styledRest = rest.replace(/(&quot;[^&]*&quot;|&#39;[^&]*&#39;|'[^']*')/g, '<span class="tok-str">$1</span>');
+              return `${lead}<span class="tok-key">${key}</span>${colon}${styledRest}`;
+            });
+        }
+        if (/^\s*\/\//.test(line)) return `<span class="tok-comment">${escaped}</span>`;
+        return escaped
+          .replace(/(&quot;[^&]*&quot;|'[^']*'|`[^`]*`)/g, '<span class="tok-str">$1</span>')
+          .replace(/\b(import|from|export|const|let|var|async|await|function|return|if|else|for|of|new|true|false|null|undefined)\b/g, '<span class="tok-kw">$1</span>');
+      }
+
+      function renderSourceScriptTab() {
+        const p = state.payload || {};
+        const sc = p.sourceCode;
+        const lang = sc?.language || (p.engine === 'midscene-yaml' ? 'yaml' : 'typescript');
+        const langLabel = lang === 'yaml' ? 'YAML' : lang === 'javascript' ? 'JS' : 'TS';
+        el.tabScriptLang.textContent = langLabel;
+        el.scriptLangBadge.textContent = lang === 'yaml' ? 'Midscene YAML' : lang === 'javascript' ? 'JavaScript' : 'TypeScript';
+        el.scriptFilePath.textContent = sc?.filePath || p.sourcePath || '-';
+
+        const rawContent = sc?.content || '';
+        if (!rawContent.trim()) {
+          el.scriptLinesCnt.textContent = '';
+          el.scriptCodeContainer.innerHTML =
+            '<div style="padding:24px;text-align:center;color:#6b7280;font-size:12.5px;">该历史报告未包含原始脚本快照，重新执行后将自动展示完整脚本。</div>';
+          el.copyScriptBtn.style.display = 'none';
+          return;
+        }
+
+        const lines = rawContent.replace(/\r\n/g, '\n').split('\n');
+        el.scriptLinesCnt.textContent = `${lines.length} 行`;
+        el.copyScriptBtn.style.display = 'inline-flex';
+        el.copyScriptBtn.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(rawContent);
+            el.copyScriptBtn.textContent = '已复制 ✓';
+            setTimeout(() => { el.copyScriptBtn.textContent = '复制脚本'; }, 1500);
+          } catch {
+            el.copyScriptBtn.textContent = '复制失败';
+            setTimeout(() => { el.copyScriptBtn.textContent = '复制脚本'; }, 1500);
+          }
+        };
+
+        const rowsHtml = lines
+          .map((line, i) => `<tr><td class="code-ln">${i + 1}</td><td class="code-line">${highlightSourceLine(line, lang) || ' '}</td></tr>`)
+          .join('');
+        el.scriptCodeContainer.innerHTML = `<table class="code-table"><tbody>${rowsHtml}</tbody></table>`;
+      }
+
+      function renderSecondaryAllureTabs() {
+        const a = state.allureData;
+        const p = state.payload;
+        const history = Array.isArray(a?.history) ? a.history : [];
+        el.tabHistoryCount.textContent = String(history.length);
+        const historyList = document.getElementById('historyList');
+        if (history.length > 0) {
+          historyList.innerHTML = history
+            .map((h, i) => {
+              const st = h.status || 'unknown';
+              const label = st === 'passed' ? '通过' : st === 'failed' ? '失败' : st.toUpperCase();
+              return (
+                `<div class="history-row">` +
+                `<div style="display:flex;align-items:center;gap:10px;">` +
+                `<span class="tag tag-${st}">${label}</span>` +
+                `<span style="font-weight:600;color:#18181b;">历史记录 #${history.length - i}</span>` +
+                `<span style="font-size:12px;color:#6b7280;">${escapeHtml(formatDateTime(h.start))}</span>` +
+                `</div><span class="duration">${formatMs(h.duration)}</span></div>`
+              );
+            })
+            .join('');
+        }
+
+        const labels = Array.isArray(a?.labels) ? a.labels : [];
+        const paramsList = Array.isArray(a?.parameters) ? a.parameters : [];
+        const visibleAttachments = (Array.isArray(a?.attachments) ? a.attachments : []).filter(
+          (att) =>
+            att.originalFileName !== 'midscene-replay-ref.json' &&
+            att.name !== 'midscene-replay-ref.json' &&
+            att.name !== 'Midscene Replay',
+        );
+        el.tabMoreCount.textContent = String(labels.length + paramsList.length + visibleAttachments.length);
+
+        document.getElementById('moreBasicGrid').innerHTML = [
+          ['用例文件', p.sourcePath || '-'],
+          ['完整名称', p.fullName || '-'],
+          ['执行开始时间', formatDateTime(p.startedAt)],
+          ['重试次数', String(a?.retriesCount ?? p.attemptIndex ?? 0)],
+        ]
+          .map(([k, v]) => `<div class="kv-card"><div class="kv-label">${escapeHtml(k)}</div><div class="kv-val">${escapeHtml(v)}</div></div>`)
+          .join('');
+
+        document.getElementById('moreLabelsGrid').innerHTML = labels.length
+          ? labels.map((l) => `<div class="label-chip"><span>${escapeHtml(l.name)}</span><code>${escapeHtml(l.value)}</code></div>`).join('')
+          : '<div style="color:#6b7280;font-size:12px;">暂无额外标签</div>';
+
+        if (paramsList.length > 0) {
+          document.getElementById('moreParamsCard').style.display = 'block';
+          document.getElementById('moreParamsGrid').innerHTML = paramsList
+            .map((pr) => `<div class="label-chip"><span>${escapeHtml(pr.name)}</span><code>${escapeHtml(pr.value)}</code></div>`)
+            .join('');
+        }
+        if (visibleAttachments.length > 0) {
+          document.getElementById('moreAttachmentsCard').style.display = 'block';
+          document.getElementById('moreAttachmentsList').innerHTML = visibleAttachments
+            .map(
+              (att) =>
+                `<div class="history-row"><span>${escapeHtml(att.name || att.originalFileName || att.id)}</span>` +
+                `<a class="btn" href="../data/attachments/${encodeURIComponent(att.id)}${escapeHtml(att.ext || '')}" target="_blank" rel="noopener">查看附件</a></div>`,
+            )
+            .join('');
+        }
+      }
+
+      function renderChapterMarkers() {
+        el.chapterMarkers.innerHTML = '';
+        if (state.segments.length <= 1) return;
+        state.segments.forEach((seg, idx) => {
+          const item = state.flatEvents[idx];
+          const pct = (seg.startMs / state.totalMs) * 100;
+          const marker = document.createElement('div');
+          marker.className =
+            'chapter-marker' +
+            (item.event.status === 'failed'
+              ? ' is-failed'
+              : item.event.valueChanged
+                ? ' is-changed'
+                : '');
+          marker.style.left = pct + '%';
+          marker.title = `#${idx + 1} (${formatSec(seg.startMs / 1000)}) ${item.event.title}`;
+          marker.addEventListener('click', (e) => {
+            e.stopPropagation();
+            stopPlayback();
+            jumpToStep(idx);
+          });
+          el.chapterMarkers.appendChild(marker);
+        });
+      }
+
+      function renderTimeline() {
+        el.timelineBar.innerHTML = '';
+        state.flatEvents.forEach((item, idx) => {
+          const shot = item.event.beforeScreenshot || item.event.afterScreenshot;
+          const card = document.createElement('div');
+          card.className =
+            'timeline-frame' +
+            (item.event.status === 'failed'
+              ? ' failed'
+              : item.event.valueChanged
+                ? ' is-changed'
+                : '');
+          card.dataset.index = String(idx);
+          card.title = `#${idx + 1} [${item.step.title}] ${item.event.title}`;
+          if (shot) {
+            const img = document.createElement('img');
+            img.src = shot.path;
+            card.appendChild(img);
+          }
+          const num = document.createElement('span');
+          num.className = 'frame-idx';
+          num.textContent = '#' + (idx + 1);
+          card.appendChild(num);
+          const tag = document.createElement('span');
+          tag.className = 'frame-tag';
+          tag.textContent = item.event.actionType;
+          card.appendChild(tag);
+          card.addEventListener('click', () => {
+            stopPlayback();
+            jumpToStep(idx);
+          });
+          el.timelineBar.appendChild(card);
+        });
+      }
+
+      function renderStepsList() {
+        el.stepsList.innerHTML = '';
+        let flatCursor = 0;
+
+        for (const step of state.payload.steps || []) {
+          const matched = [];
+          for (const ev of step.events || []) {
+            const idx = flatCursor++;
+            const passes =
+              state.filter === 'all' ||
+              (state.filter === 'changed' && Boolean(ev.valueChanged)) ||
+              (state.filter === 'failed' && ev.status === 'failed') ||
+              state.filter === ev.source;
+            if (passes) matched.push({ ev, idx });
+          }
+          if (matched.length === 0) continue;
+
+          const group = document.createElement('div');
+          group.className = 'l1-group';
+          const groupDotClass =
+            step.status === 'failed'
+              ? 'failed'
+              : matched.some((m) => m.ev.valueChanged)
+                ? 'changed'
+                : step.status || 'passed';
+
+          group.innerHTML =
+            `<div class="l1-group-title">` +
+            `<div class="l1-group-left"><span class="dot ${groupDotClass}"></span><span>${escapeHtml(step.title)}</span></div>` +
+            `<span class="duration">${formatMs(step.durationMs)}</span>` +
+            `</div>`;
+
+          for (const { ev, idx } of matched) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.dataset.index = String(idx);
+            btn.className =
+              'l2-item' +
+              (ev.status === 'failed'
+                ? ' is-failed'
+                : ev.valueChanged
+                  ? ' is-changed'
+                  : '');
+
+            const badgeLabel = ev.source === 'playwright' ? 'PW' : ev.source === 'ai' ? 'AI' : 'SNAP';
+            const stateChip =
+              ev.status === 'failed'
+                ? '<span class="state-badge-fail">失败</span>'
+                : ev.valueChanged
+                  ? '<span class="state-badge-warn">已变更</span>'
+                  : '';
+
+            const displayVal = ev.actualValue || ev.details?.inputValue || ev.details?.targetUrl || '';
+            const normStr = (s) =>
+              String(s || '')
+                .replace(/^(act|plan|insight|locate)\s*-\s*/i, '')
+                .trim()
+                .toLowerCase();
+            const normTitle = normStr(ev.title);
+            const normVal = normStr(displayVal);
+            const isRedundantVal = Boolean(
+              normVal &&
+                (normTitle === normVal ||
+                  normTitle.includes(normVal) ||
+                  normVal.includes(normTitle)),
+            );
+
+            let valueRowHtml = '';
+            if (ev.valueChanged && ev.expectedTarget && ev.actualValue) {
+              valueRowHtml =
+                `<div class="l2-inline-value">` +
+                `<span>变更:</span>` +
+                `<code style="text-decoration:line-through;opacity:0.75">${escapeHtml(ev.expectedTarget)}</code>` +
+                `<span>→</span><code>${escapeHtml(ev.actualValue)}</code></div>`;
+            } else if (displayVal && !isRedundantVal) {
+              valueRowHtml = `<div class="l2-inline-value"><span>执行值:</span><code>${escapeHtml(displayVal)}</code></div>`;
+            }
+
+            btn.innerHTML =
+              `<div class="l2-row-top">` +
+              `<div class="l2-left">` +
+              `<span class="step-seq">#${idx + 1}</span>` +
+              `<span class="src-badge src-${ev.source}">${badgeLabel}</span>` +
+              `<span class="l2-title" title="${escapeHtml(ev.title)}">${escapeHtml(ev.title)}</span>` +
+              `</div>` +
+              `<div class="l2-right-meta">` +
+              stateChip +
+              `<span class="time-pill">${formatSec((idx * STEP_SLOT_MS) / 1000)}</span>` +
+              `<span class="duration">${formatMs(ev.durationMs)}</span>` +
+              `</div></div>` +
+              valueRowHtml;
+
+            btn.addEventListener('click', () => {
+              stopPlayback();
+              jumpToStep(idx);
+            });
+            group.appendChild(btn);
+          }
+
+          el.stepsList.appendChild(group);
+        }
+        if (state.currentIndex >= 0) syncStepUiForIndex(state.currentIndex);
+      }
+
+      // Smooth continuous drag-to-seek at 60fps across entire timeline!
+      function seekFromClientX(clientX) {
+        if (state.segments.length === 0) return;
+        const rect = el.seekTrack.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+        state.manualPhase = null;
+        renderAtTime(ratio * (state.totalMs - 1));
+      }
+
+      el.seekTrack.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        stopPlayback();
+        state.draggingSeek = true;
+        el.seekTrack.setPointerCapture?.(e.pointerId);
+        seekFromClientX(e.clientX);
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (!state.draggingSeek) return;
+        seekFromClientX(e.clientX);
+      });
+      window.addEventListener('pointerup', () => { state.draggingSeek = false; });
+
+      // Click on canvas toggles play/pause like Midscene native player
+      el.playerStage.addEventListener('click', (e) => {
+        if (e.target.closest('.control-bar, .phase-toggle, .filmstrip-toggle-pill')) return;
+        state.playing ? stopPlayback() : startPlayback();
+      });
+
+      el.playBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.playing ? stopPlayback() : startPlayback();
+      });
+      el.prevBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        stopPlayback();
+        jumpToStep(state.currentIndex - 1);
+      });
+      el.nextBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        stopPlayback();
+        jumpToStep(state.currentIndex + 1);
+      });
+      el.phaseToggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const b = e.target.closest('button');
+        if (!b || b.disabled) return;
+        stopPlayback();
+        jumpToStep(state.currentIndex, b.dataset.mode);
+      });
+      el.jumpFailBtn.addEventListener('click', () => {
+        const failIdx = state.flatEvents.findIndex((x) => x.event.status === 'failed');
+        if (failIdx >= 0) { stopPlayback(); jumpToStep(failIdx); }
+      });
+
+      el.settingsBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        el.settingsPopover.classList.toggle('open');
+      });
+      document.addEventListener('click', (e) => {
+        if (!el.settingsPopover.contains(e.target) && e.target !== el.settingsBtn) {
+          el.settingsPopover.classList.remove('open');
+        }
+      });
+      el.focusZoomChk.addEventListener('change', (e) => {
+        state.focusZoom = e.target.checked;
+        renderAtTime(state.currentMs);
+      });
+      el.subtitleChk.addEventListener('change', (e) => {
+        state.subtitleVisible = e.target.checked;
+        el.subtitleOverlay.style.display = state.subtitleVisible ? 'inline-flex' : 'none';
+      });
+      el.settingsPopover.querySelectorAll('.speed-opt').forEach((opt) => {
+        opt.addEventListener('click', (e) => {
+          e.stopPropagation();
+          state.speed = Number(opt.dataset.speed) || 1;
+          el.settingsPopover.querySelectorAll('.speed-opt').forEach((o) => o.classList.toggle('active', o === opt));
+        });
+      });
+
+      document.getElementById('toggleFilmstripBtn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        el.timelineBar.classList.toggle('hidden');
+        e.currentTarget.classList.toggle('active', !el.timelineBar.classList.contains('hidden'));
+      });
+      document.getElementById('stageFullscreenBtn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!document.fullscreenElement) el.playerStage.requestFullscreen?.();
+        else document.exitFullscreen?.();
+      });
+
+      const ro = new ResizeObserver(() => {
+        updateStageViewportBox();
+        renderAtTime(state.currentMs);
+      });
+      ro.observe(el.playerStage);
+
+      window.addEventListener('keydown', (e) => {
+        if (e.target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+        if (e.key === 'Escape' && inDrawer) {
+          window.parent.postMessage({ type: 'e2e-drawer-close' }, '*');
+        } else if (e.code === 'Space') {
+          e.preventDefault();
+          state.playing ? stopPlayback() : startPlayback();
+        } else if (e.key === 'ArrowLeft') {
+          stopPlayback();
+          jumpToStep(state.currentIndex - 1);
+        } else if (e.key === 'ArrowRight') {
+          stopPlayback();
+          jumpToStep(state.currentIndex + 1);
+        }
+      });
+
+      async function boot() {
+        if (!dataParam) {
+          el.emptyState.textContent = '未指定用例回放数据 (?data=../replay-data/<case>.json)';
+          return;
+        }
+        try {
+          const [replayRes, allureRes] = await Promise.all([
+            fetch(dataParam, { cache: 'no-store' }),
+            allureParam ? fetch(allureParam, { cache: 'no-store' }).catch(() => null) : Promise.resolve(null),
+          ]);
+          if (!replayRes.ok) throw new Error('HTTP ' + replayRes.status);
+          state.payload = await replayRes.json();
+          if (allureRes && allureRes.ok) {
+            state.allureData = await allureRes.json();
+          }
+          state.flatEvents = flattenPayload(state.payload);
+          buildSegments(state.flatEvents);
+          renderHeaderAndFailure();
+          renderSourceScriptTab();
+          renderSecondaryAllureTabs();
+          renderChapterMarkers();
+          renderTimeline();
+          renderStepsList();
+          updateStageViewportBox();
+
+          if (state.segments.length > 0) {
+            const firstFail = state.flatEvents.findIndex((x) => x.event.status === 'failed');
+            if (firstFail >= 0) {
+              jumpToStep(firstFail);
+            } else if (autoPlay) {
+              renderAtTime(0);
+              startPlayback();
+            } else {
+              // Start smoothly playing on open like Midscene native player (or jump to first action)
+              jumpToStep(0);
+            }
+          } else {
+            el.emptyState.textContent = '该用例未采集到 UI 回放帧';
+          }
+        } catch (err) {
+          el.emptyState.textContent = '加载回放数据失败: ' + (err && err.message ? err.message : String(err));
+        }
+      }
+
+      boot();
+    })();
+  </script>
+</body>
+</html>

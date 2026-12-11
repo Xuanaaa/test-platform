@@ -1,0 +1,2190 @@
+<!doctype html>
+<html lang="zh-CN" data-e2e-split-shell="1">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>统一 UI 自动化测试报告</title>
+  <style>
+    :root {
+      --th-bg: #f5f6f8;
+      --th-surface: #ffffff;
+      --th-surface-muted: #f8fafc;
+      --th-border: #e6e7ea;
+      --th-border-soft: #eff1f4;
+      --th-text: #18181b;
+      --th-text-secondary: #52525b;
+      --th-text-muted: #71717a;
+      --th-primary: #5b5bd6;
+      --th-primary-strong: #4747c2;
+      --th-primary-soft: #eef0ff;
+      --th-success: #22c55e;
+      --th-success-text: #15803d;
+      --th-success-soft: #dcfce7;
+      --th-warning: #f59e0b;
+      --th-warning-soft: #fef3c7;
+      --th-warning-bg: #fffbeb;
+      --th-warning-text: #b45309;
+      --th-danger: #ef4444;
+      --th-danger-soft: #fee2e2;
+      --th-danger-bg: #fef2f2;
+      --th-danger-text: #b91c1c;
+      --th-ai: #7c3aed;
+      --th-pw: #0284c7;
+      --th-radius-sm: 8px;
+      --th-radius-md: 11px;
+      --th-font: "Plus Jakarta Sans", "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --th-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--th-bg);
+      color: var(--th-text);
+      font-family: var(--th-font);
+      font-size: 13px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Single-Page Embeddable Report Shell (NO platform left sidebar) */
+    .report-page {
+      display: flex;
+      flex-direction: column;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* Compact Single-Row Report Header */
+    .report-header {
+      height: 46px;
+      padding: 0 18px;
+      background: var(--th-surface);
+      border-bottom: 1px solid var(--th-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-shrink: 0;
+    }
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .report-badge {
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--th-primary-soft);
+      color: var(--th-primary);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      flex-shrink: 0;
+    }
+    .report-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: var(--th-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .report-meta {
+      font-size: 11.5px;
+      color: var(--th-text-muted);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .engine-summary-pill {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: var(--th-surface-muted);
+      border: 1px solid var(--th-border);
+      color: var(--th-text-secondary);
+      white-space: nowrap;
+    }
+    .allure-native-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--th-border);
+      background: var(--th-surface);
+      color: var(--th-text-secondary);
+      font-size: 11.5px;
+      font-weight: 600;
+      text-decoration: none;
+      white-space: nowrap;
+      transition: all 0.14s ease;
+    }
+    .allure-native-link:hover {
+      border-color: var(--th-primary);
+      color: var(--th-primary);
+      background: var(--th-primary-soft);
+    }
+
+    /* Main 50% Left Tree | 50% Right Single-Screen Summary */
+    .split-body {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      overflow: hidden;
+    }
+
+    /* ================= LEFT 50%: ALLURE 2 DIRECTORY TREE ================= */
+    .tree-pane {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: var(--th-surface);
+      border-right: 1px solid var(--th-border);
+      overflow: hidden;
+    }
+    .tree-toolbar {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--th-border);
+      background: #fbfcff;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .toolbar-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .search-box {
+      flex: 1;
+      min-width: 0;
+      position: relative;
+    }
+    .search-input {
+      width: 100%;
+      height: 32px;
+      padding: 0 10px 0 30px;
+      border-radius: var(--th-radius-sm);
+      border: 1px solid var(--th-border);
+      background: var(--th-surface);
+      color: var(--th-text);
+      font-size: 12.5px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .search-input:focus {
+      border-color: var(--th-primary);
+      box-shadow: 0 0 0 3px rgba(91, 91, 214, 0.12);
+    }
+    .search-icon {
+      position: absolute;
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 12px;
+      color: var(--th-text-muted);
+      pointer-events: none;
+    }
+    .engine-select {
+      height: 32px;
+      padding: 0 8px;
+      border-radius: var(--th-radius-sm);
+      border: 1px solid var(--th-border);
+      background: var(--th-surface);
+      color: var(--th-text-secondary);
+      font-size: 12px;
+      font-family: inherit;
+      outline: none;
+      cursor: pointer;
+    }
+    .icon-btn {
+      height: 32px;
+      padding: 0 10px;
+      border-radius: var(--th-radius-sm);
+      border: 1px solid var(--th-border);
+      background: var(--th-surface);
+      color: var(--th-text-secondary);
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.12s ease;
+    }
+    .icon-btn:hover {
+      border-color: #cbd5e1;
+      color: var(--th-text);
+      background: var(--th-surface-muted);
+    }
+
+    .filter-chips-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .chips-group {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--th-border);
+      background: var(--th-surface);
+      color: var(--th-text-secondary);
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.12s ease;
+    }
+    .chip:hover { border-color: #cbd5e1; }
+    .chip.active {
+      background: var(--th-primary-soft);
+      border-color: var(--th-primary);
+      color: var(--th-primary);
+      font-weight: 700;
+    }
+    .chip.fail.active { background: var(--th-danger-soft); border-color: var(--th-danger); color: var(--th-danger-text); }
+    .chip.warn.active { background: var(--th-warning-soft); border-color: var(--th-warning); color: var(--th-warning-text); }
+    .chip.pass.active { background: var(--th-success-soft); border-color: var(--th-success); color: var(--th-success-text); }
+    .chip-cnt { font-family: var(--th-mono); font-size: 10.5px; opacity: 0.85; }
+
+    .active-mod-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--th-primary);
+      color: #ffffff;
+      font-size: 11.5px;
+      font-weight: 600;
+      border: 0;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .active-mod-pill.hidden { display: none; }
+
+    /* Allure 2 Hierarchical Tree List */
+    .tree-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 10px 12px 18px;
+    }
+    .tree-module {
+      margin-bottom: 8px;
+      border: 1px solid var(--th-border);
+      border-radius: 10px;
+      background: var(--th-surface);
+      overflow: hidden;
+    }
+    .tree-module-hd {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      background: #f8fafc;
+      cursor: pointer;
+      user-select: none;
+      border-bottom: 1px solid var(--th-border-soft);
+      transition: background 0.12s ease;
+    }
+    .tree-module-hd:hover { background: #f1f5f9; }
+    .tree-module.collapsed .tree-module-hd { border-bottom: 0; }
+    .tree-module.collapsed .tree-module-bd { display: none; }
+    .tree-hd-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+    .tree-caret {
+      font-size: 9px;
+      color: var(--th-text-muted);
+      transition: transform 0.14s ease;
+      display: inline-block;
+      width: 12px;
+      text-align: center;
+      flex-shrink: 0;
+    }
+    .tree-module.collapsed .tree-module-hd .tree-caret,
+    .tree-suite.collapsed .tree-suite-hd .tree-caret { transform: rotate(-90deg); }
+    .folder-icon { font-size: 13px; flex-shrink: 0; }
+    .tree-mod-name {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--th-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tree-count {
+      font-size: 11px;
+      font-family: var(--th-mono);
+      color: var(--th-text-muted);
+      flex-shrink: 0;
+    }
+    .mini-pills {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .mini-pill {
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      font-family: var(--th-mono);
+    }
+    .mini-pill.pass { background: var(--th-success-soft); color: var(--th-success-text); }
+    .mini-pill.fail { background: var(--th-danger-soft); color: var(--th-danger-text); }
+    .mini-pill.warn { background: var(--th-warning-soft); color: var(--th-warning-text); }
+
+    /* Level 2: Suite / File branch with Allure 2 connector lines */
+    .tree-suite {
+      padding: 4px 0 2px;
+    }
+    .tree-suite + .tree-suite {
+      border-top: 1px dashed var(--th-border-soft);
+    }
+    .tree-suite-hd {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 12px 5px 22px;
+      cursor: pointer;
+      user-select: none;
+      color: var(--th-text-secondary);
+      font-size: 12px;
+      transition: background 0.12s ease;
+    }
+    .tree-suite-hd:hover { background: #f8fafc; }
+    .tree-suite.collapsed .tree-cases { display: none; }
+    .suite-name {
+      font-family: var(--th-mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #475569;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Level 3: Case Leaf Rows */
+    .tree-cases {
+      position: relative;
+      padding: 2px 8px 6px 28px;
+    }
+    .tree-cases::before {
+      content: "";
+      position: absolute;
+      left: 27px;
+      top: 0;
+      bottom: 10px;
+      width: 1px;
+      background: #e2e8f0;
+    }
+    .case-leaf {
+      position: relative;
+      width: 100%;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      background: transparent;
+      padding: 7px 10px 7px 14px;
+      margin-bottom: 2px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      text-align: left;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.12s ease;
+    }
+    .case-leaf::before {
+      content: "";
+      position: absolute;
+      left: -1px;
+      top: 50%;
+      width: 10px;
+      height: 1px;
+      background: #e2e8f0;
+    }
+    .case-leaf:hover {
+      background: #f8fafc;
+      border-color: var(--th-border);
+    }
+    .case-leaf.active {
+      background: var(--th-primary-soft);
+      border-color: #c7d2fe;
+    }
+    .case-leaf.is-failed {
+      background: #fff8f8;
+    }
+    .case-leaf.is-failed:hover {
+      background: var(--th-danger-bg);
+      border-color: #fecaca;
+    }
+    .case-leaf.is-changed:not(.is-failed) {
+      background: #fffdf5;
+    }
+    .case-leaf.is-changed:not(.is-failed):hover {
+      background: var(--th-warning-bg);
+      border-color: #fde68a;
+    }
+
+    .leaf-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+    }
+    .st-dot {
+      width: 17px;
+      height: 17px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+    .st-dot.passed { background: var(--th-success-soft); color: var(--th-success-text); }
+    .st-dot.failed, .st-dot.broken { background: var(--th-danger-soft); color: var(--th-danger-text); }
+    .st-dot.skipped { background: #e5e7eb; color: #4b5563; }
+
+    .leaf-text { min-width: 0; flex: 1; }
+    .leaf-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--th-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .leaf-sub {
+      margin-top: 2px;
+      font-size: 11px;
+      color: var(--th-text-muted);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .leaf-right {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+    .tag {
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .tag.fail { background: var(--th-danger-soft); color: var(--th-danger-text); }
+    .tag.warn { background: var(--th-warning-soft); color: var(--th-warning-text); }
+    .tag.new-fail { background: #ef4444; color: #ffffff; }
+    .tag.fixed { background: #16a34a; color: #ffffff; }
+    .tag.pw { background: #e0f2fe; color: var(--th-pw); }
+    .tag.yaml { background: #ede9fe; color: var(--th-ai); }
+    .leaf-dur {
+      font-family: var(--th-mono);
+      font-size: 11px;
+      color: var(--th-text-muted);
+      min-width: 42px;
+      text-align: right;
+    }
+
+    /* ================= RIGHT 50%: STRICT SINGLE-SCREEN SUMMARY ================= */
+    .summary-pane {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      height: 100%;
+      overflow: hidden; /* STRICT: outer right pane NEVER vertically scrolls */
+      padding: 12px 16px;
+      gap: 10px;
+      background: var(--th-bg);
+    }
+
+    .card {
+      background: var(--th-surface);
+      border: 1px solid var(--th-border);
+      border-radius: var(--th-radius-md);
+      padding: 12px 14px;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03);
+    }
+    .card-hd {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .card-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--th-text);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .card-sub {
+      font-size: 11.5px;
+      color: var(--th-text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* BAND 1: Execution Overview with Donut Ring */
+    .overview-card {
+      flex-shrink: 0;
+    }
+    .overview-layout {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .donut-wrap {
+      position: relative;
+      width: 84px;
+      height: 84px;
+      flex-shrink: 0;
+    }
+    .donut-svg {
+      width: 84px;
+      height: 84px;
+      transform: rotate(-90deg);
+    }
+    .donut-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .donut-pct {
+      font-size: 17px;
+      font-weight: 800;
+      font-family: var(--th-mono);
+      color: var(--th-text);
+      line-height: 1.1;
+    }
+    .donut-lbl {
+      font-size: 10px;
+      color: var(--th-text-muted);
+      margin-top: 1px;
+    }
+
+    .kpi-grid {
+      flex: 1;
+      min-width: 0;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .kpi-tile {
+      padding: 9px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--th-border-soft);
+      background: var(--th-surface-muted);
+      min-width: 0;
+    }
+    .kpi-label {
+      font-size: 11px;
+      color: var(--th-text-muted);
+      white-space: nowrap;
+    }
+    .kpi-val {
+      font-size: 20px;
+      font-weight: 800;
+      font-family: var(--th-mono);
+      line-height: 1.25;
+      margin-top: 2px;
+      color: var(--th-text);
+    }
+    .kpi-val.pass { color: var(--th-success-text); }
+    .kpi-val.fail { color: var(--th-danger); }
+    .kpi-val.warn { color: #d97706; }
+    .kpi-val.total { color: var(--th-primary); }
+    .kpi-ratio {
+      font-size: 10.5px;
+      color: var(--th-text-muted);
+      font-family: var(--th-mono);
+      margin-top: 1px;
+      white-space: nowrap;
+    }
+
+    /* BAND 2: Run-over-Run Comparison Card */
+    .diff-card {
+      flex-shrink: 0;
+      padding: 11px 14px;
+    }
+    .diff-verdict {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--th-border);
+      background: var(--th-surface-muted);
+      margin-bottom: 8px;
+    }
+    .diff-verdict.regressed {
+      background: var(--th-danger-bg);
+      border-color: #fecaca;
+      color: var(--th-danger-text);
+    }
+    .diff-verdict.improved {
+      background: #f0fdf4;
+      border-color: #bbf7d0;
+      color: var(--th-success-text);
+    }
+    .diff-verdict.steady {
+      background: #f8fafc;
+      border-color: var(--th-border);
+      color: var(--th-text-secondary);
+    }
+    .diff-verdict-text {
+      font-size: 12.5px;
+      font-weight: 600;
+      line-height: 1.35;
+      min-width: 0;
+    }
+    .diff-deltas {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .delta-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      font-family: var(--th-mono);
+      background: var(--th-surface-muted);
+      border: 1px solid var(--th-border);
+      color: var(--th-text-secondary);
+    }
+    .delta-pill.bad { background: var(--th-danger-soft); border-color: #fca5a5; color: var(--th-danger-text); }
+    .delta-pill.good { background: var(--th-success-soft); border-color: #86efac; color: var(--th-success-text); }
+    .delta-pill.warn { background: var(--th-warning-soft); border-color: #fcd34d; color: var(--th-warning-text); }
+
+    /* BAND 3A: Tabbed Actionable Panel (flex: 1 — fills remaining space, internal scroll only if needed) */
+    .focus-card {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      padding: 10px 14px 12px;
+    }
+    .seg-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border-bottom: 1px solid var(--th-border-soft);
+      padding-bottom: 8px;
+      margin-bottom: 8px;
+      flex-shrink: 0;
+    }
+    .seg-tab-list {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .seg-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--th-text-secondary);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+      white-space: nowrap;
+      transition: all 0.12s ease;
+    }
+    .seg-tab:hover { background: var(--th-surface-muted); color: var(--th-text); }
+    .seg-tab.active {
+      background: var(--th-primary-soft);
+      color: var(--th-primary);
+      border-color: #c7d2fe;
+    }
+    .seg-cnt {
+      padding: 0 5px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-family: var(--th-mono);
+      background: rgba(15, 23, 42, 0.06);
+    }
+    .seg-tab.active .seg-cnt { background: rgba(91, 91, 214, 0.16); }
+
+    .focus-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding-right: 2px;
+    }
+
+    .issue-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--th-border);
+      background: var(--th-surface-muted);
+      cursor: pointer;
+      text-align: left;
+      width: 100%;
+      font-family: inherit;
+      transition: all 0.12s ease;
+    }
+    .issue-row:hover {
+      border-color: var(--th-primary);
+      box-shadow: 0 2px 6px rgba(91, 91, 214, 0.08);
+    }
+    .issue-row.fail { background: var(--th-danger-bg); border-color: #fecaca; border-left: 3px solid var(--th-danger); }
+    .issue-row.warn { background: var(--th-warning-bg); border-color: #fde68a; border-left: 3px solid var(--th-warning); }
+    .issue-row.fixed { background: #f0fdf4; border-color: #bbf7d0; border-left: 3px solid var(--th-success); }
+    .issue-info { min-width: 0; flex: 1; }
+    .issue-name {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--th-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .issue-desc {
+      margin-top: 2px;
+      font-size: 11px;
+      color: var(--th-text-secondary);
+      font-family: var(--th-mono);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .replay-cta {
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: var(--th-primary);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* Compact History Trend Bars inside Tab */
+    .trend-mini-wrap {
+      display: flex;
+      align-items: flex-end;
+      gap: 14px;
+      height: 100%;
+      min-height: 110px;
+      padding: 12px 8px 4px;
+      overflow-x: auto;
+    }
+    .trend-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      min-width: 56px;
+    }
+    .trend-pct { font-size: 11px; font-weight: 700; font-family: var(--th-mono); color: var(--th-text); }
+    .trend-bar {
+      width: 28px;
+      height: 76px;
+      border-radius: 5px;
+      overflow: hidden;
+      background: #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+    }
+    .trend-lbl { font-size: 10.5px; color: var(--th-text-muted); font-family: var(--th-mono); }
+
+    /* BAND 3B: Scalable Module Pass Rate Card (Bounded Height + Collapse + View-All Modal) */
+    .module-card {
+      flex-shrink: 0;
+      padding: 11px 14px;
+    }
+    .mod-summary-pills {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .link-btn {
+      border: 1px solid var(--th-border);
+      background: var(--th-surface-muted);
+      color: var(--th-primary);
+      border-radius: 6px;
+      padding: 3px 9px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+      white-space: nowrap;
+      transition: all 0.12s ease;
+    }
+    .link-btn:hover {
+      background: var(--th-primary-soft);
+      border-color: #c7d2fe;
+    }
+    .mod-rows {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .mod-row {
+      display: grid;
+      grid-template-columns: minmax(90px, 130px) 1fr 94px;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 6px;
+      border-radius: 7px;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.12s ease;
+    }
+    .mod-row:hover { background: var(--th-surface-muted); border-color: var(--th-border); }
+    .mod-row.selected { background: var(--th-primary-soft); border-color: #c7d2fe; }
+    .mod-name {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--th-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .mod-dot { width: 7px; height: 7px; border-radius: 999px; flex-shrink: 0; }
+    .mod-dot.fail { background: var(--th-danger); }
+    .mod-dot.warn { background: var(--th-warning); }
+    .mod-dot.pass { background: var(--th-success); }
+    .mod-track {
+      height: 7px;
+      border-radius: 999px;
+      background: #e5e7eb;
+      overflow: hidden;
+      display: flex;
+    }
+    .mod-track .p { background: var(--th-success); height: 100%; }
+    .mod-track .f { background: var(--th-danger); height: 100%; }
+    .mod-stat {
+      text-align: right;
+      font-size: 11px;
+      font-family: var(--th-mono);
+      color: var(--th-text-secondary);
+      white-space: nowrap;
+    }
+    .mod-folded-bar {
+      margin-top: 7px;
+      width: 100%;
+      padding: 5px 10px;
+      border-radius: 7px;
+      border: 1px dashed #cbd5e1;
+      background: #f8fafc;
+      color: var(--th-text-secondary);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: inherit;
+      transition: all 0.12s ease;
+    }
+    .mod-folded-bar:hover {
+      border-color: var(--th-primary);
+      color: var(--th-primary);
+      background: var(--th-primary-soft);
+    }
+
+    /* Searchable All-Modules Modal (scales cleanly to 50+ modules) */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 9500;
+      background: rgba(15, 23, 42, 0.36);
+      backdrop-filter: blur(2px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .modal-backdrop.hidden { display: none; }
+    .modal-box {
+      width: min(720px, 92vw);
+      max-height: 82vh;
+      background: var(--th-surface);
+      border: 1px solid var(--th-border);
+      border-radius: 14px;
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.22);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .modal-hd {
+      padding: 13px 18px;
+      border-bottom: 1px solid var(--th-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .modal-title { font-size: 14.5px; font-weight: 700; }
+    .modal-close {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      border: 1px solid var(--th-border);
+      background: var(--th-surface);
+      color: var(--th-text-secondary);
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .modal-close:hover { background: var(--th-surface-muted); color: var(--th-text); }
+    .modal-tools {
+      padding: 10px 18px;
+      border-bottom: 1px solid var(--th-border-soft);
+      background: #fbfcff;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .modal-list {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 12px 18px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    /* 75% Right Slide-Over Drawer (existing unified drawer) */
+    @keyframes thSlideIn {
+      from { transform: translateX(36px); opacity: 0.78; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 9998;
+      background: rgba(15, 23, 42, 0.34);
+      backdrop-filter: blur(2px);
+      cursor: pointer;
+    }
+    .drawer-panel {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 9999;
+      width: 75vw;
+      min-width: min(780px, 100vw);
+      max-width: 1560px;
+      height: 100vh;
+      background: var(--th-bg);
+      border-left: 1px solid var(--th-border);
+      box-shadow: -16px 0 48px rgba(15, 23, 42, 0.2);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      animation: thSlideIn 0.18s ease-out;
+    }
+    .drawer-panel iframe {
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+    }
+
+    .empty-box {
+      padding: 22px 14px;
+      text-align: center;
+      color: var(--th-text-muted);
+      font-size: 12px;
+    }
+
+    .kpi-val-row {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      margin-top: 2px;
+    }
+    .kpi-delta {
+      font-size: 10.5px;
+      font-weight: 700;
+      font-family: var(--th-mono);
+      padding: 1px 5px;
+      border-radius: 5px;
+      line-height: 1.3;
+    }
+    .kpi-delta.bad { background: var(--th-danger-soft); color: var(--th-danger-text); }
+    .kpi-delta.good { background: var(--th-success-soft); color: var(--th-success-text); }
+    .kpi-delta.neutral { background: #e5e7eb; color: #52525b; }
+    .overview-hd-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .inline-diff-chip {
+      border: 1px solid var(--th-border);
+      background: var(--th-surface-muted);
+      color: var(--th-text-secondary);
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+      white-space: nowrap;
+      transition: all 0.12s ease;
+    }
+    .inline-diff-chip:hover { filter: brightness(0.96); }
+    .inline-diff-chip.regressed { background: var(--th-danger-soft); border-color: #fca5a5; color: var(--th-danger-text); }
+    .inline-diff-chip.improved { background: var(--th-success-soft); border-color: #86efac; color: var(--th-success-text); }
+    .inline-diff-chip.hidden { display: none; }
+
+    @media (max-width: 1120px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .report-meta { display: none; }
+    }
+    @media (max-width: 720px) {
+      .split-body { grid-template-columns: 1fr; overflow-y: auto; }
+      .summary-pane { overflow-y: auto; height: auto; }
+    }
+  </style>
+  <script src="./midscene-allure-bridge.js" defer></script>
+</head>
+<body>
+  <div class="report-page">
+    <!-- Minimal Single-Page Report Header (No Platform Sidebar!) -->
+    <header class="report-header">
+      <div class="header-left">
+        <div class="report-title" id="reportTitle">加载报告中...</div>
+        <span class="report-meta" id="reportMeta"></span>
+      </div>
+      <div class="header-right">
+        <a class="allure-native-link" href="./allure.html" target="_blank" rel="noopener">Allure 原生页 ↗</a>
+      </div>
+    </header>
+
+    <!-- 50% Left Allure-2 Directory Tree | 50% Right Single-Screen Report Summary -->
+    <main class="split-body">
+      <!-- LEFT 50%: Allure 2 Style Directory Tree -->
+      <section class="tree-pane" aria-label="测试用例目录树">
+        <div class="tree-toolbar">
+          <div class="toolbar-row">
+            <div class="search-box">
+              <span class="search-icon">🔍</span>
+              <input class="search-input" id="searchInput" type="search" placeholder="搜索用例名称、目录、文件或责任人..." />
+            </div>
+            <select class="engine-select" id="engineFilter" aria-label="按引擎筛选">
+              <option value="all">全部引擎</option>
+              <option value="playwright">Playwright</option>
+              <option value="midscene-yaml">Midscene YAML</option>
+            </select>
+            <button class="icon-btn" id="toggleTreeBtn" type="button" title="折叠或展开全部目录">折叠</button>
+          </div>
+          <div class="filter-chips-row">
+            <div class="chips-group" id="statusFilterRow">
+              <button class="chip active" data-status="all" type="button">全部 <span class="chip-cnt" id="cntAll">0</span></button>
+              <button class="chip fail" data-status="failed" type="button">失败 <span class="chip-cnt" id="cntFail">0</span></button>
+              <button class="chip warn" data-status="changed" type="button">变更 <span class="chip-cnt" id="cntWarn">0</span></button>
+              <button class="chip pass" data-status="passed" type="button">通过 <span class="chip-cnt" id="cntPass">0</span></button>
+            </div>
+            <button class="active-mod-pill hidden" id="activeModPill" type="button" title="点击清除模块筛选"></button>
+          </div>
+        </div>
+        <div class="tree-scroll" id="treeContainer">
+          <div class="empty-box">正在加载目录树...</div>
+        </div>
+      </section>
+
+      <!-- RIGHT 50%: STRICT Single-Screen Report Details (Zero Outer Scroll) -->
+      <section class="summary-pane" id="summaryPane" aria-label="执行报告概览">
+        <!-- Band 1: Overall Count, Pass/Fail & Pass Rate Ring + Compact Delta vs Previous Run -->
+        <div class="card overview-card">
+          <div class="card-hd" style="margin-bottom:8px;">
+            <span class="card-title">本次执行总览</span>
+            <div class="overview-hd-right">
+              <button class="inline-diff-chip hidden" id="overviewDiffChip" type="button"></button>
+              <span class="card-sub" id="durationSummary">耗时 --</span>
+            </div>
+          </div>
+          <div class="overview-layout">
+            <div class="donut-wrap" aria-label="通过率环形图">
+              <svg class="donut-svg" viewBox="0 0 84 84">
+                <circle cx="42" cy="42" r="34" fill="none" stroke="#e5e7eb" stroke-width="8"></circle>
+                <circle id="donutFailArc" cx="42" cy="42" r="34" fill="none" stroke="#ef4444" stroke-width="8" stroke-dasharray="0 214" stroke-linecap="butt"></circle>
+                <circle id="donutPassArc" cx="42" cy="42" r="34" fill="none" stroke="#22c55e" stroke-width="8" stroke-dasharray="0 214" stroke-linecap="butt"></circle>
+              </svg>
+              <div class="donut-center">
+                <div class="donut-pct" id="donutPct">--%</div>
+                <div class="donut-lbl">通过率</div>
+              </div>
+            </div>
+            <div class="kpi-grid">
+              <div class="kpi-tile">
+                <div class="kpi-label">总用例数</div>
+                <div class="kpi-val-row">
+                  <div class="kpi-val total" id="kpiTotal">0</div>
+                  <span class="kpi-delta neutral" id="kpiTotalDelta" style="display:none;"></span>
+                </div>
+                <div class="kpi-ratio" id="kpiTotalSub">已执行 0</div>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-label">通过</div>
+                <div class="kpi-val-row">
+                  <div class="kpi-val pass" id="kpiPassed">0</div>
+                  <span class="kpi-delta neutral" id="kpiPassDelta" style="display:none;"></span>
+                </div>
+                <div class="kpi-ratio" id="kpiPassRatio">0%</div>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-label">失败</div>
+                <div class="kpi-val-row">
+                  <div class="kpi-val fail" id="kpiFailed">0</div>
+                  <span class="kpi-delta bad" id="kpiFailDelta" style="display:none;"></span>
+                </div>
+                <div class="kpi-ratio" id="kpiFailRatio">0%</div>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-label">目标变更</div>
+                <div class="kpi-val-row">
+                  <div class="kpi-val warn" id="kpiChanged">0</div>
+                </div>
+                <div class="kpi-ratio" id="kpiChangedSub">0 项</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Band 2: Tabbed High-Signal List (Bounded Height, Fills Remaining Screen) -->
+        <div class="card focus-card">
+          <div class="seg-tabs">
+            <div class="seg-tab-list" id="focusTabList">
+              <button class="seg-tab active" data-tab="issues" type="button">失败与变更 <span class="seg-cnt" id="tabIssuesCnt">0</span></button>
+              <button class="seg-tab" data-tab="diff" type="button">上次对比 <span class="seg-cnt" id="tabDiffCnt">0</span></button>
+              <button class="seg-tab" data-tab="trend" type="button">近次趋势 <span class="seg-cnt" id="tabTrendCnt">0</span></button>
+            </div>
+          </div>
+          <div class="focus-body" id="focusBody"></div>
+        </div>
+
+        <!-- Band 3: Scalable Module Pass Rate (Risk-First Top 4 + Auto-Fold + View-All Modal) -->
+        <div class="card module-card">
+          <div class="card-hd" style="margin-bottom:7px;">
+            <span class="card-title">
+              模块通过率
+              <span class="card-sub" id="modCountSummary" style="font-weight:500;">(0)</span>
+            </span>
+            <div class="mod-summary-pills">
+              <button class="link-btn" id="openAllModulesBtn" type="button">全部模块 ↗</button>
+            </div>
+          </div>
+          <div class="mod-rows" id="moduleTopRows"></div>
+          <button class="mod-folded-bar" id="modFoldedBar" type="button" style="display:none;"></button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Searchable & Sortable All-Modules Modal (for plans with many modules) -->
+  <div class="modal-backdrop hidden" id="allModulesModal" role="dialog" aria-modal="true" aria-label="全部模块通过率">
+    <div class="modal-box">
+      <div class="modal-hd">
+        <span class="modal-title" id="modalModulesTitle">全部模块通过率</span>
+        <button class="modal-close" id="closeModulesModalBtn" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-tools">
+        <div class="search-box" style="flex:1;min-width:180px;">
+          <span class="search-icon">🔍</span>
+          <input class="search-input" id="modalModSearch" type="search" placeholder="搜索模块名称..." />
+        </div>
+        <div class="chips-group" id="modalModFilterRow">
+          <button class="chip active" data-mfilter="all" type="button">全部</button>
+          <button class="chip fail" data-mfilter="abnormal" type="button">仅看异常</button>
+          <button class="chip pass" data-mfilter="healthy" type="button">全通过</button>
+        </div>
+        <select class="engine-select" id="modalModSort" aria-label="模块排序">
+          <option value="risk">按风险优先</option>
+          <option value="rateAsc">按通过率升序</option>
+          <option value="totalDesc">按用例数降序</option>
+          <option value="nameAsc">按名称 A-Z</option>
+        </select>
+      </div>
+      <div class="modal-list" id="modalModulesList"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const MAX_VISIBLE_MODULES = 4;
+
+      const state = {
+        summary: null,
+        entries: [],
+        historyRuns: [],
+        runDiff: null,
+        modules: [],
+        searchQuery: '',
+        engineFilter: 'all',
+        statusFilter: 'all',
+        moduleFilter: null,
+        collapsedNodes: new Set(),
+        activeFocusTab: 'issues',
+        activeDrawerTestId: null,
+        modalModSearch: '',
+        modalModFilter: 'all',
+        modalModSort: 'risk',
+      };
+
+      const el = {
+        reportTitle: document.getElementById('reportTitle'),
+        reportMeta: document.getElementById('reportMeta'),
+        searchInput: document.getElementById('searchInput'),
+        engineFilter: document.getElementById('engineFilter'),
+        toggleTreeBtn: document.getElementById('toggleTreeBtn'),
+        activeModPill: document.getElementById('activeModPill'),
+        treeContainer: document.getElementById('treeContainer'),
+        cntAll: document.getElementById('cntAll'),
+        cntFail: document.getElementById('cntFail'),
+        cntWarn: document.getElementById('cntWarn'),
+        cntPass: document.getElementById('cntPass'),
+        overviewDiffChip: document.getElementById('overviewDiffChip'),
+        durationSummary: document.getElementById('durationSummary'),
+        donutPct: document.getElementById('donutPct'),
+        donutPassArc: document.getElementById('donutPassArc'),
+        donutFailArc: document.getElementById('donutFailArc'),
+        kpiTotal: document.getElementById('kpiTotal'),
+        kpiTotalDelta: document.getElementById('kpiTotalDelta'),
+        kpiTotalSub: document.getElementById('kpiTotalSub'),
+        kpiPassed: document.getElementById('kpiPassed'),
+        kpiPassDelta: document.getElementById('kpiPassDelta'),
+        kpiPassRatio: document.getElementById('kpiPassRatio'),
+        kpiFailed: document.getElementById('kpiFailed'),
+        kpiFailDelta: document.getElementById('kpiFailDelta'),
+        kpiFailRatio: document.getElementById('kpiFailRatio'),
+        kpiChanged: document.getElementById('kpiChanged'),
+        kpiChangedSub: document.getElementById('kpiChangedSub'),
+        tabIssuesCnt: document.getElementById('tabIssuesCnt'),
+        tabDiffCnt: document.getElementById('tabDiffCnt'),
+        tabTrendCnt: document.getElementById('tabTrendCnt'),
+        focusBody: document.getElementById('focusBody'),
+        modCountSummary: document.getElementById('modCountSummary'),
+        moduleTopRows: document.getElementById('moduleTopRows'),
+        modFoldedBar: document.getElementById('modFoldedBar'),
+        openAllModulesBtn: document.getElementById('openAllModulesBtn'),
+        allModulesModal: document.getElementById('allModulesModal'),
+        modalModulesTitle: document.getElementById('modalModulesTitle'),
+        closeModulesModalBtn: document.getElementById('closeModulesModalBtn'),
+        modalModSearch: document.getElementById('modalModSearch'),
+        modalModSort: document.getElementById('modalModSort'),
+        modalModulesList: document.getElementById('modalModulesList'),
+      };
+
+      function esc(s) {
+        return String(s ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function fmtMs(ms) {
+        if (!Number.isFinite(ms)) return '0ms';
+        if (ms < 1000) return Math.round(ms) + 'ms';
+        return (ms / 1000).toFixed(2) + 's';
+      }
+
+      function fmtTime(val) {
+        if (!val) return '';
+        try { return new Date(val).toLocaleString('zh-CN', { hour12: false }); }
+        catch { return String(val); }
+      }
+
+      function fmtStatusZh(st) {
+        if (st === 'passed') return '通过';
+        if (st === 'failed') return '失败';
+        if (st === 'broken') return '中断';
+        if (st === 'skipped') return '跳过';
+        return st || '未知';
+      }
+
+      function isFailStatus(st) {
+        return st === 'failed' || st === 'broken';
+      }
+
+      /* ================= 75% RIGHT SLIDE-OVER DRAWER ================= */
+      function closeDrawer() {
+        state.activeDrawerTestId = null;
+        document.getElementById('midscene-allure-drawer-backdrop')?.remove();
+        document.getElementById('midscene-allure-replay-dock')?.remove();
+        document.querySelectorAll('.case-leaf.active').forEach((n) => n.classList.remove('active'));
+      }
+
+      function openDrawer(entry) {
+        if (!entry) return;
+        closeDrawer();
+        state.activeDrawerTestId = entry.testId;
+        document.querySelectorAll('.case-leaf').forEach((n) => {
+          n.classList.toggle('active', n.dataset.testid === entry.testId);
+        });
+
+        const visible = getFilteredEntries();
+        const list = visible.some((e) => e.testId === entry.testId) ? visible : state.entries;
+        const idx = list.findIndex((e) => e.testId === entry.testId);
+
+        const backdrop = document.createElement('div');
+        backdrop.id = 'midscene-allure-drawer-backdrop';
+        backdrop.className = 'drawer-backdrop';
+        backdrop.title = '点击左侧空白区域关闭抽屉返回目录';
+        backdrop.addEventListener('click', closeDrawer);
+
+        const drawer = document.createElement('aside');
+        drawer.id = 'midscene-allure-replay-dock';
+        drawer.className = 'drawer-panel';
+        drawer.setAttribute('role', 'dialog');
+        drawer.setAttribute('aria-label', 'Case Replay Drawer');
+
+        const playerHref =
+          './midscene-player/index.html?data=' +
+          encodeURIComponent(entry.dataUrl) +
+          '&allure=' +
+          encodeURIComponent('../data/test-results/' + entry.testId + '.json') +
+          '&in-drawer=1&auto-play=1' +
+          '&case-index=' + Math.max(0, idx) +
+          '&case-total=' + list.length;
+
+        const iframe = document.createElement('iframe');
+        iframe.src = playerHref;
+        iframe.allowFullscreen = true;
+        drawer.appendChild(iframe);
+
+        document.body.appendChild(backdrop);
+        document.body.appendChild(drawer);
+      }
+
+      window.addEventListener('message', (ev) => {
+        const msg = ev && ev.data;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'e2e-drawer-close') {
+          closeDrawer();
+        } else if (msg.type === 'e2e-drawer-nav' && state.activeDrawerTestId) {
+          const list = getFilteredEntries().length ? getFilteredEntries() : state.entries;
+          const idx = list.findIndex((e) => e.testId === state.activeDrawerTestId);
+          const next = idx + Number(msg.delta || 0);
+          if (next >= 0 && next < list.length) openDrawer(list[next]);
+        }
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          if (!el.allModulesModal.classList.contains('hidden')) {
+            el.allModulesModal.classList.add('hidden');
+          } else if (state.activeDrawerTestId) {
+            closeDrawer();
+          }
+        }
+      });
+
+      /* ================= RUN-OVER-RUN DIFF COMPUTATION ================= */
+      function computeRunDiff() {
+        const runs = state.historyRuns;
+        if (!runs || runs.length === 0) return null;
+
+        // Detect whether the last history point IS the current run
+        const curIds = new Set(state.entries.map((e) => e.testId));
+        const lastRun = runs[runs.length - 1];
+        const lastResults = Object.values(lastRun.testResults || {});
+        const lastIsCurrent =
+          lastResults.some((r) => curIds.has(r.id)) ||
+          (state.summary?.reportName && lastRun.name === state.summary.reportName);
+
+        const prevRun = lastIsCurrent ? (runs.length >= 2 ? runs[runs.length - 2] : null) : lastRun;
+        if (!prevRun) return null;
+
+        const prevMapByHistory = new Map();
+        const prevMapByName = new Map();
+        const prevResults = Object.entries(prevRun.testResults || {});
+        let prevPassed = 0;
+        let prevFailed = 0;
+        let prevSkipped = 0;
+        for (const [key, res] of prevResults) {
+          const histPrefix = key.split('.')[0];
+          prevMapByHistory.set(histPrefix, res);
+          if (res.fullName) prevMapByName.set(res.fullName, res);
+          if (res.name) prevMapByName.set(res.name, res);
+          if (res.status === 'passed') prevPassed += 1;
+          else if (isFailStatus(res.status)) prevFailed += 1;
+          else if (res.status === 'skipped') prevSkipped += 1;
+        }
+        const prevTotal = prevResults.length;
+        const prevPassRate = prevTotal > 0 ? Number(((prevPassed / prevTotal) * 100).toFixed(1)) : 0;
+
+        const stat = state.summary?.statistic || {};
+        const curTotal = stat.total ?? state.entries.length;
+        const curPassed = stat.passed ?? state.entries.filter((e) => e.status === 'passed').length;
+        const curFailed = (stat.failed ?? 0) + (stat.broken ?? 0);
+        const curPassRate = curTotal > 0 ? Number(((curPassed / curTotal) * 100).toFixed(1)) : 0;
+
+        const newlyFailed = [];
+        const fixed = [];
+        const persistentFailed = [];
+        const added = [];
+        const transitionsByTestId = new Map();
+
+        for (const entry of state.entries) {
+          const prev =
+            (entry.historyId && prevMapByHistory.get(entry.historyId)) ||
+            prevMapByName.get(entry.fullName) ||
+            prevMapByName.get(entry.name);
+
+          if (!prev) {
+            added.push({ entry, prevStatus: null, kind: 'added' });
+            transitionsByTestId.set(entry.testId, 'added');
+          } else if (isFailStatus(entry.status) && !isFailStatus(prev.status)) {
+            newlyFailed.push({ entry, prevStatus: prev.status, kind: 'new-fail' });
+            transitionsByTestId.set(entry.testId, 'new-fail');
+          } else if (entry.status === 'passed' && isFailStatus(prev.status)) {
+            fixed.push({ entry, prevStatus: prev.status, kind: 'fixed' });
+            transitionsByTestId.set(entry.testId, 'fixed');
+          } else if (isFailStatus(entry.status) && isFailStatus(prev.status)) {
+            persistentFailed.push({ entry, prevStatus: prev.status, kind: 'still-fail' });
+            transitionsByTestId.set(entry.testId, 'still-fail');
+          }
+        }
+
+        const deltaPassRate = Number((curPassRate - prevPassRate).toFixed(1));
+        const deltaFailed = curFailed - prevFailed;
+        const deltaPassed = curPassed - prevPassed;
+        const deltaTotal = curTotal - prevTotal;
+
+        // Build concise Chinese human verdict
+        let tone = 'steady';
+        const parts = [];
+        if (deltaFailed > 0) {
+          tone = 'regressed';
+          parts.push(`多失败 ${deltaFailed} 条`);
+        } else if (deltaFailed < 0) {
+          tone = 'improved';
+          parts.push(`减少 ${Math.abs(deltaFailed)} 条失败`);
+        } else {
+          parts.push('失败数无变化');
+        }
+
+        if (deltaPassRate === 0) {
+          parts.push(`整体通过率保持 ${curPassRate}% 无变化`);
+        } else if (deltaPassRate > 0) {
+          if (tone !== 'regressed') tone = 'improved';
+          parts.push(`通过率提升 +${deltaPassRate}%（${prevPassRate}% → ${curPassRate}%）`);
+        } else {
+          tone = 'regressed';
+          parts.push(`通过率下降 ${Math.abs(deltaPassRate)}%（${prevPassRate}% → ${curPassRate}%）`);
+        }
+
+        if (newlyFailed.length > 0 && newlyFailed.every((x) => x.prevStatus === 'skipped')) {
+          parts.push(`${newlyFailed.length} 条由上次跳过转为本次失败`);
+        } else if (fixed.length > 0) {
+          parts.push(`修复 ${fixed.length} 条`);
+        }
+        if (deltaTotal > 0) parts.push(`新增 ${deltaTotal} 条用例`);
+        if (deltaTotal < 0) parts.push(`减少 ${Math.abs(deltaTotal)} 条用例`);
+
+        const verdict =
+          deltaFailed === 0 && deltaPassRate === 0 && newlyFailed.length === 0 && fixed.length === 0
+            ? `与上次执行结果一致，通过率保持 ${curPassRate}% 无变化。`
+            : parts.join('，') + '。';
+
+        return {
+          prevRun,
+          prevTotal,
+          prevPassed,
+          prevFailed,
+          prevSkipped,
+          prevPassRate,
+          curTotal,
+          curPassed,
+          curFailed,
+          curPassRate,
+          deltaPassRate,
+          deltaFailed,
+          deltaPassed,
+          deltaTotal,
+          newlyFailed,
+          fixed,
+          persistentFailed,
+          added,
+          transitionsByTestId,
+          tone,
+          verdict,
+          changedItems: [...newlyFailed, ...fixed, ...added],
+        };
+      }
+
+      /* ================= MODULE STATS (RISK-FIRST) ================= */
+      function computeModules() {
+        const map = new Map();
+        for (const e of state.entries) {
+          const mod = e.module || 'default';
+          if (!map.has(mod)) {
+            map.set(mod, { name: mod, total: 0, passed: 0, failed: 0, changed: 0, durationMs: 0 });
+          }
+          const b = map.get(mod);
+          b.total += 1;
+          b.durationMs += e.durationMs || 0;
+          if (e.status === 'passed') b.passed += 1;
+          if (isFailStatus(e.status)) b.failed += 1;
+          if (e.changedCount > 0) b.changed += 1;
+        }
+        const list = Array.from(map.values()).map((m) => ({
+          ...m,
+          passRate: m.total > 0 ? Math.round((m.passed / m.total) * 100) : 0,
+        }));
+        // Risk-first sort: failed desc -> changed desc -> passRate asc -> total desc
+        list.sort((a, b) => {
+          if (b.failed !== a.failed) return b.failed - a.failed;
+          if (b.changed !== a.changed) return b.changed - a.changed;
+          if (a.passRate !== b.passRate) return a.passRate - b.passRate;
+          return b.total - a.total;
+        });
+        return list;
+      }
+
+      /* ================= FILTERING & TREE RENDER ================= */
+      function getFilteredEntries() {
+        const q = state.searchQuery.trim().toLowerCase();
+        return state.entries.filter((e) => {
+          if (state.moduleFilter && (e.module || 'default') !== state.moduleFilter) return false;
+          if (state.engineFilter !== 'all' && e.engine !== state.engineFilter) return false;
+          if (state.statusFilter === 'failed' && !isFailStatus(e.status)) return false;
+          if (state.statusFilter === 'changed' && !(e.changedCount > 0)) return false;
+          if (state.statusFilter === 'passed' && e.status !== 'passed') return false;
+          if (q) {
+            const hay = `${e.name} ${e.module} ${e.suite || ''} ${e.owner || ''}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+      }
+
+      function renderTree() {
+        const total = state.entries.length;
+        const failCnt = state.entries.filter((e) => isFailStatus(e.status)).length;
+        const warnCnt = state.entries.filter((e) => e.changedCount > 0).length;
+        const passCnt = state.entries.filter((e) => e.status === 'passed').length;
+
+        el.cntAll.textContent = String(total);
+        el.cntFail.textContent = String(failCnt);
+        el.cntWarn.textContent = String(warnCnt);
+        el.cntPass.textContent = String(passCnt);
+
+        if (state.moduleFilter) {
+          el.activeModPill.textContent = `模块: ${state.moduleFilter} ✕`;
+          el.activeModPill.classList.remove('hidden');
+        } else {
+          el.activeModPill.classList.add('hidden');
+        }
+
+        const filtered = getFilteredEntries();
+        if (filtered.length === 0) {
+          el.treeContainer.innerHTML = '<div class="empty-box">当前筛选条件下没有匹配的用例</div>';
+          return;
+        }
+
+        // Build Allure 2 two-level hierarchy: Module -> Suite/File -> Cases
+        const modMap = new Map();
+        for (const e of filtered) {
+          const mod = e.module || 'default';
+          const suite = e.suite || e.fullName?.split(/[›>]/)[0]?.trim() || 'default-suite';
+          if (!modMap.has(mod)) modMap.set(mod, new Map());
+          const suiteMap = modMap.get(mod);
+          if (!suiteMap.has(suite)) suiteMap.set(suite, []);
+          suiteMap.get(suite).push(e);
+        }
+
+        el.treeContainer.innerHTML = '';
+        for (const [mod, suiteMap] of modMap) {
+          const allModItems = Array.from(suiteMap.values()).flat();
+          const modKey = `mod:${mod}`;
+          const mPass = allModItems.filter((i) => i.status === 'passed').length;
+          const mFail = allModItems.filter((i) => isFailStatus(i.status)).length;
+          const mWarn = allModItems.filter((i) => i.changedCount > 0).length;
+
+          const modEl = document.createElement('div');
+          modEl.className = 'tree-module' + (state.collapsedNodes.has(modKey) ? ' collapsed' : '');
+
+          const modHd = document.createElement('div');
+          modHd.className = 'tree-module-hd';
+          modHd.innerHTML =
+            `<div class="tree-hd-left">` +
+            `<span class="tree-caret">▼</span>` +
+            `<span class="folder-icon">📁</span>` +
+            `<span class="tree-mod-name">${esc(mod)}</span>` +
+            `<span class="tree-count">(${allModItems.length})</span>` +
+            `</div>` +
+            `<div class="mini-pills">` +
+            (mFail ? `<span class="mini-pill fail">${mFail} 失败</span>` : '') +
+            (mWarn ? `<span class="mini-pill warn">${mWarn} 变更</span>` : '') +
+            `<span class="mini-pill pass">${mPass} 通过</span>` +
+            `</div>`;
+          modHd.addEventListener('click', () => {
+            if (state.collapsedNodes.has(modKey)) state.collapsedNodes.delete(modKey);
+            else state.collapsedNodes.add(modKey);
+            modEl.classList.toggle('collapsed');
+          });
+          modEl.appendChild(modHd);
+
+          const modBd = document.createElement('div');
+          modBd.className = 'tree-module-bd';
+
+          for (const [suite, items] of suiteMap) {
+            const suiteKey = `suite:${mod}/${suite}`;
+            const suiteEl = document.createElement('div');
+            suiteEl.className = 'tree-suite' + (state.collapsedNodes.has(suiteKey) ? ' collapsed' : '');
+
+            const suiteHd = document.createElement('div');
+            suiteHd.className = 'tree-suite-hd';
+            suiteHd.innerHTML =
+              `<div class="tree-hd-left">` +
+              `<span class="tree-caret">▼</span>` +
+              `<span class="suite-name" title="${esc(suite)}">${esc(suite)}</span>` +
+              `<span class="tree-count">${items.length}</span>` +
+              `</div>`;
+            suiteHd.addEventListener('click', () => {
+              if (state.collapsedNodes.has(suiteKey)) state.collapsedNodes.delete(suiteKey);
+              else state.collapsedNodes.add(suiteKey);
+              suiteEl.classList.toggle('collapsed');
+            });
+            suiteEl.appendChild(suiteHd);
+
+            const casesWrap = document.createElement('div');
+            casesWrap.className = 'tree-cases';
+
+            for (const entry of items) {
+              const fail = isFailStatus(entry.status);
+              const changed = entry.changedCount > 0;
+              const trans = state.runDiff?.transitionsByTestId.get(entry.testId);
+              const btn = document.createElement('button');
+              btn.type = 'button';
+              btn.dataset.testid = entry.testId;
+              btn.className =
+                'case-leaf' +
+                (state.activeDrawerTestId === entry.testId ? ' active' : '') +
+                (fail ? ' is-failed' : '') +
+                (changed ? ' is-changed' : '');
+
+              const glyph = fail ? '✕' : entry.status === 'passed' ? '✓' : '−';
+              const engCls = entry.engine === 'midscene-yaml' ? 'yaml' : 'pw';
+              const engLbl = entry.engine === 'midscene-yaml' ? 'YAML' : 'PW';
+
+              btn.innerHTML =
+                `<div class="leaf-left">` +
+                `<span class="st-dot ${esc(entry.status)}">${glyph}</span>` +
+                `<div class="leaf-text">` +
+                `<div class="leaf-title" title="${esc(entry.name)}">${esc(entry.name)}</div>` +
+                `<div class="leaf-sub">` +
+                (entry.owner ? `<span>@${esc(entry.owner)}</span>` : '') +
+                (entry.stepsCount ? `<span>${entry.stepsCount} 步</span>` : '') +
+                `</div>` +
+                `</div>` +
+                `</div>` +
+                `<div class="leaf-right">` +
+                (trans === 'new-fail'
+                  ? '<span class="tag new-fail">新增失败</span>'
+                  : fail
+                    ? '<span class="tag fail">失败</span>'
+                    : '') +
+                (trans === 'fixed' ? '<span class="tag fixed">已修复</span>' : '') +
+                (changed ? '<span class="tag warn">变更</span>' : '') +
+                `<span class="tag ${engCls}">${engLbl}</span>` +
+                `<span class="leaf-dur">${fmtMs(entry.durationMs)}</span>` +
+                `</div>`;
+
+              btn.addEventListener('click', () => openDrawer(entry));
+              casesWrap.appendChild(btn);
+            }
+
+            suiteEl.appendChild(casesWrap);
+            modBd.appendChild(suiteEl);
+          }
+
+          modEl.appendChild(modBd);
+          el.treeContainer.appendChild(modEl);
+        }
+      }
+
+      /* ================= RIGHT 50% SINGLE-SCREEN SUMMARY ================= */
+      function renderOverviewAndDiff() {
+        const s = state.summary || {};
+        const stat = s.statistic || {};
+        const total = stat.total ?? state.entries.length;
+        const passed = stat.passed ?? state.entries.filter((e) => e.status === 'passed').length;
+        const failed = (stat.failed ?? 0) + (stat.broken ?? 0);
+        const skipped = stat.skipped ?? 0;
+        const changedCases = state.entries.filter((e) => e.changedCount > 0).length;
+        const passRate = total > 0 ? Number(((passed / total) * 100).toFixed(1)) : 0;
+        const failRate = total > 0 ? Number(((failed / total) * 100).toFixed(1)) : 0;
+        const sumDur = s.time?.sumDuration ?? state.entries.reduce((acc, e) => acc + (e.durationMs || 0), 0);
+
+        const title = s.reportName || '统一 UI 自动化测试报告';
+        document.title = title;
+        el.reportTitle.textContent = title;
+        el.reportMeta.textContent = s.generatedAt ? fmtTime(s.generatedAt) : '';
+        el.durationSummary.textContent = `耗时 ${fmtMs(sumDur)}`;
+
+        // Donut SVG (circumference = 2 * PI * 34 ≈ 213.63)
+        const C = 213.63;
+        const passLen = total > 0 ? (passed / total) * C : 0;
+        const failLen = total > 0 ? (failed / total) * C : 0;
+        el.donutPct.textContent = `${passRate}%`;
+        el.donutPassArc.setAttribute('stroke-dasharray', `${passLen.toFixed(2)} ${C}`);
+        el.donutPassArc.setAttribute('stroke-dashoffset', '0');
+        el.donutFailArc.setAttribute('stroke-dasharray', `${failLen.toFixed(2)} ${C}`);
+        el.donutFailArc.setAttribute('stroke-dashoffset', `${(-passLen).toFixed(2)}`);
+
+        el.kpiTotal.textContent = String(total);
+        el.kpiTotalSub.textContent = skipped > 0 ? `跳过 ${skipped}` : `共 ${total} 条`;
+        el.kpiPassed.textContent = String(passed);
+        el.kpiPassRatio.textContent = `${passRate}%`;
+        el.kpiFailed.textContent = String(failed);
+        el.kpiFailRatio.textContent = `${failRate}%`;
+        el.kpiChanged.textContent = String(changedCases);
+        el.kpiChangedSub.textContent = changedCases > 0 ? `${changedCases} 处标黄` : '无变更';
+
+        // Compact inline Run-over-Run delta badges (no bulky standalone card)
+        const diff = state.runDiff;
+        if (diff) {
+          const chipParts = [];
+          if (diff.deltaFailed > 0) chipParts.push(`失败 +${diff.deltaFailed}`);
+          else if (diff.deltaFailed < 0) chipParts.push(`失败 ${diff.deltaFailed}`);
+          if (diff.deltaPassRate > 0) chipParts.push(`通过率 +${diff.deltaPassRate}%`);
+          else if (diff.deltaPassRate < 0) chipParts.push(`通过率 ${diff.deltaPassRate}%`);
+          else chipParts.push('通过率持平');
+
+          el.overviewDiffChip.textContent = `较上次 · ${chipParts.join(' · ')}`;
+          el.overviewDiffChip.className = `inline-diff-chip ${diff.tone}`;
+          el.overviewDiffChip.title = diff.verdict;
+
+          if (diff.deltaTotal !== 0) {
+            el.kpiTotalDelta.textContent = `${diff.deltaTotal > 0 ? '+' : ''}${diff.deltaTotal}`;
+            el.kpiTotalDelta.className = 'kpi-delta neutral';
+            el.kpiTotalDelta.style.display = 'inline-block';
+          } else {
+            el.kpiTotalDelta.style.display = 'none';
+          }
+
+          if (diff.deltaPassed !== 0) {
+            el.kpiPassDelta.textContent = `${diff.deltaPassed > 0 ? '+' : ''}${diff.deltaPassed}`;
+            el.kpiPassDelta.className = `kpi-delta ${diff.deltaPassed > 0 ? 'good' : 'bad'}`;
+            el.kpiPassDelta.style.display = 'inline-block';
+          } else {
+            el.kpiPassDelta.style.display = 'none';
+          }
+
+          if (diff.deltaFailed !== 0) {
+            el.kpiFailDelta.textContent = `${diff.deltaFailed > 0 ? '+' : ''}${diff.deltaFailed}`;
+            el.kpiFailDelta.className = `kpi-delta ${diff.deltaFailed > 0 ? 'bad' : 'good'}`;
+            el.kpiFailDelta.style.display = 'inline-block';
+          } else {
+            el.kpiFailDelta.style.display = 'none';
+          }
+        } else {
+          el.overviewDiffChip.className = 'inline-diff-chip hidden';
+          el.kpiTotalDelta.style.display = 'none';
+          el.kpiPassDelta.style.display = 'none';
+          el.kpiFailDelta.style.display = 'none';
+        }
+      }
+
+      function renderFocusCard() {
+        const issues = state.entries.filter((e) => isFailStatus(e.status) || e.changedCount > 0);
+        const diffItems = state.runDiff ? state.runDiff.changedItems : [];
+        const runs = state.historyRuns;
+
+        el.tabIssuesCnt.textContent = String(issues.length);
+        el.tabDiffCnt.textContent = String(diffItems.length);
+        el.tabTrendCnt.textContent = String(runs.length);
+
+        document.querySelectorAll('#focusTabList .seg-tab').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.tab === state.activeFocusTab);
+        });
+
+        el.focusBody.innerHTML = '';
+
+        if (state.activeFocusTab === 'issues') {
+          if (issues.length === 0) {
+            el.focusBody.innerHTML = '<div class="empty-box">🎉 本次执行全部通过且无目标变更，状态健康。</div>';
+            return;
+          }
+          for (const entry of issues) {
+            const fail = isFailStatus(entry.status);
+            const trans = state.runDiff?.transitionsByTestId.get(entry.testId);
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `issue-row ${fail ? 'fail' : 'warn'}`;
+            const firstErr = (entry.failureMessage || '').split('\n')[0];
+            btn.innerHTML =
+              `<div class="issue-info">` +
+              `<div class="issue-name">` +
+              (trans === 'new-fail'
+                ? '<span class="tag new-fail">新增失败</span>'
+                : fail
+                  ? '<span class="tag fail">失败</span>'
+                  : '<span class="tag warn">目标变更</span>') +
+              `<span style="overflow:hidden;text-overflow:ellipsis;">${esc(entry.name)}</span>` +
+              `</div>` +
+              `<div class="issue-desc">${esc(fail ? (firstErr || '断言或执行失败') : `有 ${entry.changedCount} 个步骤目标/值与原预期不一致（已标黄）`)}</div>` +
+              `</div>` +
+              `<span class="replay-cta">查看回放</span>`;
+            btn.addEventListener('click', () => openDrawer(entry));
+            el.focusBody.appendChild(btn);
+          }
+        } else if (state.activeFocusTab === 'diff') {
+          if (!state.runDiff) {
+            el.focusBody.innerHTML = '<div class="empty-box">暂无上次执行基线记录</div>';
+            return;
+          }
+          if (diffItems.length === 0) {
+            el.focusBody.innerHTML = '<div class="empty-box">本次与上次执行的单条用例状态完全一致，无状态变更条目。</div>';
+            return;
+          }
+          for (const item of diffItems) {
+            const cls = item.kind === 'new-fail' ? 'fail' : item.kind === 'fixed' ? 'fixed' : 'warn';
+            const badge =
+              item.kind === 'new-fail'
+                ? '<span class="tag new-fail">新增失败</span>'
+                : item.kind === 'fixed'
+                  ? '<span class="tag fixed">已修复</span>'
+                  : '<span class="tag pw">新增用例</span>';
+            const desc =
+              item.prevStatus
+                ? `状态变化：上次「${fmtStatusZh(item.prevStatus)}」→ 本次「${fmtStatusZh(item.entry.status)}」 · 模块 ${item.entry.module}`
+                : `本轮计划新增执行 · 当前状态「${fmtStatusZh(item.entry.status)}」`;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `issue-row ${cls}`;
+            btn.innerHTML =
+              `<div class="issue-info">` +
+              `<div class="issue-name">${badge}<span style="overflow:hidden;text-overflow:ellipsis;">${esc(item.entry.name)}</span></div>` +
+              `<div class="issue-desc">${esc(desc)}</div>` +
+              `</div>` +
+              `<span class="replay-cta">查看回放</span>`;
+            btn.addEventListener('click', () => openDrawer(item.entry));
+            el.focusBody.appendChild(btn);
+          }
+        } else {
+          if (runs.length === 0) {
+            el.focusBody.innerHTML = '<div class="empty-box">暂无多轮历史趋势数据</div>';
+            return;
+          }
+          const wrap = document.createElement('div');
+          wrap.className = 'trend-mini-wrap';
+          runs.slice(-10).forEach((pt, idx) => {
+            const results = Object.values(pt.testResults || {});
+            const tot = results.length || 1;
+            const pCnt = results.filter((r) => r.status === 'passed').length;
+            const fCnt = results.filter((r) => isFailStatus(r.status)).length;
+            const pH = Math.round((pCnt / tot) * 100);
+            const fH = Math.round((fCnt / tot) * 100);
+            const col = document.createElement('div');
+            col.className = 'trend-col';
+            col.title = `${pt.name || 'Run #' + (idx + 1)}: 通过 ${pCnt} / 失败 ${fCnt} / 总计 ${tot}`;
+            col.innerHTML =
+              `<div class="trend-pct">${pH}%</div>` +
+              `<div class="trend-bar">` +
+              `<div style="height:${fH}%;background:#ef4444;"></div>` +
+              `<div style="height:${pH}%;background:#22c55e;"></div>` +
+              `</div>` +
+              `<div class="trend-lbl">#${idx + 1}</div>`;
+            wrap.appendChild(col);
+          });
+          el.focusBody.appendChild(wrap);
+        }
+      }
+
+      /* ================= SCALABLE MODULE PASS RATE ================= */
+      function createModuleRowElement(m, inModal) {
+        const dotCls = m.failed > 0 ? 'fail' : m.changed > 0 ? 'warn' : 'pass';
+        const passW = m.total > 0 ? (m.passed / m.total) * 100 : 0;
+        const failW = m.total > 0 ? (m.failed / m.total) * 100 : 0;
+        const row = document.createElement('div');
+        row.className = 'mod-row' + (state.moduleFilter === m.name ? ' selected' : '');
+        row.title = `点击按模块「${m.name}」筛选左侧目录（通过 ${m.passed}/${m.total}，失败 ${m.failed}，变更 ${m.changed}）`;
+        row.innerHTML =
+          `<div class="mod-name"><span class="mod-dot ${dotCls}"></span><span style="overflow:hidden;text-overflow:ellipsis;">${esc(m.name)}</span></div>` +
+          `<div class="mod-track"><div class="p" style="width:${passW}%"></div><div class="f" style="width:${failW}%"></div></div>` +
+          `<div class="mod-stat">${m.passed}/${m.total} (${m.passRate}%)</div>`;
+        row.addEventListener('click', () => {
+          state.moduleFilter = state.moduleFilter === m.name ? null : m.name;
+          renderTree();
+          renderModuleCard();
+          if (inModal) el.allModulesModal.classList.add('hidden');
+        });
+        return row;
+      }
+
+      function renderModuleCard() {
+        const mods = state.modules;
+        const abnormalCnt = mods.filter((m) => m.failed > 0 || m.changed > 0).length;
+        el.modCountSummary.textContent = `(${mods.length} 个${abnormalCnt > 0 ? ` · ${abnormalCnt} 异常` : ' · 全部健康'})`;
+
+        const visible = mods.slice(0, MAX_VISIBLE_MODULES);
+        const hiddenCount = Math.max(0, mods.length - visible.length);
+
+        el.moduleTopRows.innerHTML = '';
+        if (visible.length === 0) {
+          el.moduleTopRows.innerHTML = '<div class="empty-box" style="padding:10px;">暂无模块数据</div>';
+        } else {
+          visible.forEach((m) => el.moduleTopRows.appendChild(createModuleRowElement(m, false)));
+        }
+
+        if (hiddenCount > 0) {
+          const hiddenHealthy = mods.slice(MAX_VISIBLE_MODULES).filter((m) => m.failed === 0).length;
+          el.modFoldedBar.style.display = 'flex';
+          el.modFoldedBar.innerHTML =
+            `<span>已折叠其余 ${hiddenCount} 个模块（其中 ${hiddenHealthy} 个全通过）</span>` +
+            `<span style="color:var(--th-primary);">展开查看全部 ↗</span>`;
+        } else {
+          el.modFoldedBar.style.display = 'none';
+        }
+      }
+
+      function renderAllModulesModal() {
+        const q = state.modalModSearch.trim().toLowerCase();
+        let list = state.modules.filter((m) => {
+          if (q && !m.name.toLowerCase().includes(q)) return false;
+          if (state.modalModFilter === 'abnormal' && m.failed === 0 && m.changed === 0) return false;
+          if (state.modalModFilter === 'healthy' && (m.failed > 0 || m.changed > 0)) return false;
+          return true;
+        });
+
+        list = [...list];
+        if (state.modalModSort === 'rateAsc') list.sort((a, b) => a.passRate - b.passRate || b.failed - a.failed);
+        else if (state.modalModSort === 'totalDesc') list.sort((a, b) => b.total - a.total);
+        else if (state.modalModSort === 'nameAsc') list.sort((a, b) => a.name.localeCompare(b.name));
+
+        el.modalModulesTitle.textContent = `全部模块通过率（${list.length} / ${state.modules.length}）`;
+        el.modalModulesList.innerHTML = '';
+        if (list.length === 0) {
+          el.modalModulesList.innerHTML = '<div class="empty-box">没有匹配的模块</div>';
+          return;
+        }
+        list.forEach((m) => el.modalModulesList.appendChild(createModuleRowElement(m, true)));
+      }
+
+      function openAllModulesModal() {
+        el.allModulesModal.classList.remove('hidden');
+        renderAllModulesModal();
+        setTimeout(() => el.modalModSearch.focus(), 40);
+      }
+
+      /* ================= EVENT WIRING ================= */
+      el.overviewDiffChip.addEventListener('click', () => {
+        state.activeFocusTab = 'diff';
+        renderFocusCard();
+      });
+      el.searchInput.addEventListener('input', (e) => {
+        state.searchQuery = e.target.value;
+        renderTree();
+      });
+      el.engineFilter.addEventListener('change', (e) => {
+        state.engineFilter = e.target.value;
+        renderTree();
+      });
+      document.getElementById('statusFilterRow').addEventListener('click', (e) => {
+        const chip = e.target.closest('.chip');
+        if (!chip) return;
+        state.statusFilter = chip.dataset.status;
+        document.querySelectorAll('#statusFilterRow .chip').forEach((c) => c.classList.toggle('active', c === chip));
+        renderTree();
+      });
+      el.activeModPill.addEventListener('click', () => {
+        state.moduleFilter = null;
+        renderTree();
+        renderModuleCard();
+      });
+      el.toggleTreeBtn.addEventListener('click', () => {
+        const allModKeys = Array.from(new Set(state.entries.map((e) => `mod:${e.module || 'default'}`)));
+        const anyExpanded = allModKeys.some((k) => !state.collapsedNodes.has(k));
+        if (anyExpanded) {
+          allModKeys.forEach((k) => state.collapsedNodes.add(k));
+          el.toggleTreeBtn.textContent = '展开';
+        } else {
+          state.collapsedNodes.clear();
+          el.toggleTreeBtn.textContent = '折叠';
+        }
+        renderTree();
+      });
+
+      document.getElementById('focusTabList').addEventListener('click', (e) => {
+        const btn = e.target.closest('.seg-tab');
+        if (!btn) return;
+        state.activeFocusTab = btn.dataset.tab;
+        renderFocusCard();
+      });
+
+      el.openAllModulesBtn.addEventListener('click', openAllModulesModal);
+      el.modFoldedBar.addEventListener('click', openAllModulesModal);
+      el.closeModulesModalBtn.addEventListener('click', () => el.allModulesModal.classList.add('hidden'));
+      el.allModulesModal.addEventListener('click', (e) => {
+        if (e.target === el.allModulesModal) el.allModulesModal.classList.add('hidden');
+      });
+      el.modalModSearch.addEventListener('input', (e) => {
+        state.modalModSearch = e.target.value;
+        renderAllModulesModal();
+      });
+      el.modalModSort.addEventListener('change', (e) => {
+        state.modalModSort = e.target.value;
+        renderAllModulesModal();
+      });
+      document.getElementById('modalModFilterRow').addEventListener('click', (e) => {
+        const chip = e.target.closest('.chip');
+        if (!chip) return;
+        state.modalModFilter = chip.dataset.mfilter;
+        document.querySelectorAll('#modalModFilterRow .chip').forEach((c) => c.classList.toggle('active', c === chip));
+        renderAllModulesModal();
+      });
+
+      /* ================= HASH DEEP LINK ================= */
+      function extractHashTestId() {
+        const clean = (window.location.hash || '').replace(/^#\/?/, '').split('?')[0];
+        if (!clean) return null;
+        const segs = clean.split('/').filter(Boolean);
+        for (let i = segs.length - 1; i >= 0; i--) {
+          if (state.entries.some((e) => e.testId === segs[i])) return segs[i];
+        }
+        return null;
+      }
+
+      window.addEventListener('hashchange', () => {
+        const tid = extractHashTestId();
+        if (tid) {
+          const entry = state.entries.find((e) => e.testId === tid);
+          if (entry) {
+            history.replaceState(null, '', window.location.pathname + window.location.search);
+            openDrawer(entry);
+          }
+        }
+      });
+
+      /* ================= BOOT ================= */
+      async function boot() {
+        try {
+          const [sumRes, idxRes, histRes] = await Promise.all([
+            fetch('./widgets/summary.json', { cache: 'no-store' }),
+            fetch('./replay-index.json', { cache: 'no-store' }),
+            fetch('./history/history.jsonl', { cache: 'no-store' }).catch(() => null),
+          ]);
+          state.summary = sumRes.ok ? await sumRes.json() : null;
+          const idxMap = idxRes.ok ? await idxRes.json() : {};
+          state.entries = Object.values(idxMap);
+          state.entries.sort((a, b) => {
+            const rank = (x) => (isFailStatus(x.status) ? 0 : x.changedCount > 0 ? 1 : 2);
+            return rank(a) - rank(b);
+          });
+
+          if (histRes && histRes.ok) {
+            const txt = await histRes.text();
+            state.historyRuns = txt
+              .trim()
+              .split('\n')
+              .filter(Boolean)
+              .map((line) => { try { return JSON.parse(line); } catch { return null; } })
+              .filter(Boolean);
+          }
+
+          state.runDiff = computeRunDiff();
+          state.modules = computeModules();
+
+          renderOverviewAndDiff();
+          renderTree();
+          renderFocusCard();
+          renderModuleCard();
+
+          const deepTid = extractHashTestId();
+          if (deepTid) {
+            const entry = state.entries.find((e) => e.testId === deepTid);
+            history.replaceState(null, '', window.location.pathname + window.location.search);
+            if (entry) openDrawer(entry);
+          }
+        } catch (err) {
+          el.treeContainer.innerHTML = `<div class="empty-box">加载报告数据失败: ${esc(err?.message || err)}</div>`;
+        }
+      }
+
+      boot();
+    })();
+  </script>
+</body>
+</html>

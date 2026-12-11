@@ -1,0 +1,150 @@
+import axios from 'axios'
+import type {
+  DashboardOverview,
+  DeliveryArtifact,
+  KnowledgeDoc,
+  KnowledgeDocDetail,
+  MetricDefinition,
+  MindmapPayload,
+  Project,
+  RepoCatalogBundle,
+  Requirement,
+  TelemetryEvent,
+  UiAutoRepo,
+  UiExecutionRun,
+  UiExecutionRunDetail,
+  Version,
+} from '../types'
+
+export const http = axios.create({
+  baseURL: '/api/v1',
+  timeout: 15000,
+})
+
+export const api = {
+  // Metadata
+  listProjects: () => http.get<Project[]>('/projects').then((r) => r.data),
+  createProject: (data: { project_key: string; name: string; description?: string }) =>
+    http.post<Project>('/projects', data).then((r) => r.data),
+  listVersions: (projectId?: string) =>
+    http.get<Version[]>('/versions', { params: { project_id: projectId } }).then((r) => r.data),
+  createVersion: (data: { project_id: string; name: string }) =>
+    http.post<Version>('/versions', data).then((r) => r.data),
+  listRequirements: (projectId?: string, versionId?: string) =>
+    http
+      .get<Requirement[]>('/requirements', {
+        params: { project_id: projectId, version_id: versionId },
+      })
+      .then((r) => r.data),
+  listKnowledgeDocs: (projectId?: string) =>
+    http
+      .get<KnowledgeDoc[]>('/knowledge-docs', { params: { project_id: projectId } })
+      .then((r) => r.data),
+  getKnowledgeDoc: (docId: string) =>
+    http.get<KnowledgeDocDetail>(`/knowledge-docs/${docId}`).then((r) => r.data),
+  createKnowledgeDoc: (data: {
+    project_id: string
+    title: string
+    doc_version: string
+    markdown_content: string
+  }) => http.post<KnowledgeDocDetail>('/knowledge-docs', data).then((r) => r.data),
+  listUiRepos: (projectId?: string) =>
+    http.get<UiAutoRepo[]>('/ui-repos', { params: { project_id: projectId } }).then((r) => r.data),
+  createUiRepo: (data: {
+    project_id: string
+    repo_key: string
+    git_url: string
+    default_branch?: string
+    gitlab_project_id: string
+    sdk_version?: string
+  }) => http.post<UiAutoRepo>('/ui-repos', data).then((r) => r.data),
+  deleteUiRepo: (repoId: string) =>
+    http.delete(`/ui-repos/${repoId}`).then((r) => r.data),
+
+  // Project Env Vars
+  listProjectEnvVars: (projectId: string, envName?: string) =>
+    http
+      .get<any[]>(`/projects/${projectId}/env-vars`, { params: { env_name: envName } })
+      .then((r) => r.data),
+  saveProjectEnvVar: (
+    projectId: string,
+    data: {
+      env_name: string
+      var_key: string
+      var_value: string
+      is_secret: boolean
+      description?: string
+    },
+  ) => http.post(`/projects/${projectId}/env-vars`, data).then((r) => r.data),
+  deleteProjectEnvVar: (projectId: string, varId: string) =>
+    http.delete(`/projects/${projectId}/env-vars/${varId}`).then((r) => r.data),
+
+  // Unified Process Wide Table & Hardcoded Dashboard
+  getProcessDashboard: (projectId?: string) =>
+    http.get<any>('/process-dashboard', { params: { project_id: projectId } }).then((r) => r.data),
+  listProcessRecords: (params: Record<string, any>) =>
+    http.get<any>('/process-records', { params }).then((r) => r.data),
+  ingestProcessRecords: (payload: any) =>
+    http.post('/ingest/process-records', payload).then((r) => r.data),
+  updateProcessRecordLabel: (
+    recordId: string,
+    payload: { adoption_stage?: string; alert_verdict?: string; note?: string },
+  ) => http.patch(`/process-records/${recordId}/label`, payload).then((r) => r.data),
+
+  // Delivery Artifacts & Mindmap
+  listArtifacts: (params: {
+    project_id?: string
+    version_id?: string
+    artifact_type?: string
+    review_status?: string
+    keyword?: string
+  }) => http.get<DeliveryArtifact[]>('/artifacts', { params }).then((r) => r.data),
+  updateArtifactReview: (
+    artifactId: string,
+    data: { review_status: 'PENDING' | 'VIEWED' | 'FLAGGED'; review_note: string },
+  ) => http.patch<DeliveryArtifact>(`/artifacts/${artifactId}/review`, data).then((r) => r.data),
+  getMindmap: (artifactId: string) =>
+    http.get<MindmapPayload>(`/artifacts/${artifactId}/mindmap`).then((r) => r.data),
+
+  // UI Runs
+  listUiRuns: (projectId?: string, versionId?: string) =>
+    http
+      .get<UiExecutionRun[]>('/ui-runs', {
+        params: { project_id: projectId, version_id: versionId },
+      })
+      .then((r) => r.data),
+  getUiRun: (runId: string) =>
+    http.get<UiExecutionRunDetail>(`/ui-runs/${runId}`).then((r) => r.data),
+  getUiRunByKey: (runKey: string) =>
+    http.get<UiExecutionRunDetail>(`/ui-runs/by-key/${runKey}`).then((r) => r.data),
+  ingestUiRun: (payload: Record<string, any>) =>
+    http.post<UiExecutionRun>('/ingest/ui-runs', payload).then((r) => r.data),
+  listUiCaseCatalogs: (projectId?: string) =>
+    http
+      .get<RepoCatalogBundle[]>('/ui-cases/catalog', { params: { project_id: projectId } })
+      .then((r) => r.data),
+  ingestUiCatalog: (payload: Record<string, any>) =>
+    http.post('/ingest/ui-catalog', payload).then((r) => r.data),
+
+  // Dashboard, Metrics & Telemetry
+  getDashboardOverview: (projectId?: string, versionId?: string) =>
+    http
+      .get<DashboardOverview>('/dashboard/overview', {
+        params: { project_id: projectId, version_id: versionId },
+      })
+      .then((r) => r.data),
+  listMetricDefinitions: () =>
+    http.get<MetricDefinition[]>('/metrics/definitions').then((r) => r.data),
+  upsertMetricDefinition: (data: MetricDefinition) =>
+    http.post<MetricDefinition>('/metrics/definitions', data).then((r) => r.data),
+  recomputeMetrics: (projectId: string) =>
+    http.post(`/metrics/recompute/${projectId}`).then((r) => r.data),
+  listTelemetryEvents: (params: {
+    project_id?: string
+    source?: string
+    event_name?: string
+    limit?: number
+  }) => http.get<TelemetryEvent[]>('/telemetry/events', { params }).then((r) => r.data),
+  ingestTelemetryEvent: (payload: Record<string, any>) =>
+    http.post('/ingest/telemetry/events', payload).then((r) => r.data),
+}

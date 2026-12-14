@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import ProcessRecord, Project, ProjectEnvVar, UiAutoRepo
+from app.services.cost_perf_engine import compute_cost_perf_usage
 
 router = APIRouter(prefix="/api/v1", tags=["Project Config & UI Quality Metrics"])
 
@@ -294,9 +295,20 @@ def _pct(num: int, den: int) -> float:
     return round(num / den * 100, 1) if den > 0 else 0.0
 
 
+@router.get("/dashboard/cost-perf-usage")
+def get_cost_perf_usage_metrics(
+    project_id: str | None = None,
+    days: int = 7,
+    db: Session = Depends(get_db),
+):
+    """成本（Token / 预估费用）、性能（用例与模型 P50/P95 耗时）与调用量（执行次数 / LLM / ReAct 工具 / SLS）大盘接口。"""
+    return compute_cost_perf_usage(db, project_id=project_id, days=days)
+
+
 @router.get("/process-dashboard")
 def get_ui_quality_dashboard(
     project_id: str | None = None,
+    days: int = 7,
     db: Session = Depends(get_db),
 ):
     """
@@ -382,9 +394,9 @@ def get_ui_quality_dashboard(
 
     # 7-day trend for first-pass adoption rate & alert accuracy rate
     today = datetime.utcnow().date()
-    days = [(today - timedelta(days=i)).isoformat() for i in range(6, -1, -1)]
+    trend_days = [(today - timedelta(days=i)).isoformat() for i in range(6, -1, -1)]
     trend = []
-    for d in days:
+    for d in trend_days:
         dg = [r for r in gen_recs if r.occurred_date == d]
         da = [r for r in alert_recs if r.occurred_date == d]
         dg_first = sum(1 for r in dg if (r.extra_dims or {}).get("adoption_stage") == "FIRST_PASS")
@@ -431,4 +443,5 @@ def get_ui_quality_dashboard(
         },
         "domain_stats": domain_stats,
         "daily_trend": trend,
+        "operations": compute_cost_perf_usage(db, project_id=project_id, days=days),
     }

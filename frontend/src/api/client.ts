@@ -80,8 +80,14 @@ export const api = {
     http.delete(`/projects/${projectId}/env-vars/${varId}`).then((r) => r.data),
 
   // Unified Process Wide Table & Hardcoded Dashboard
-  getProcessDashboard: (projectId?: string) =>
-    http.get<any>('/process-dashboard', { params: { project_id: projectId } }).then((r) => r.data),
+  getProcessDashboard: (projectId?: string, days = 7) =>
+    http
+      .get<any>('/process-dashboard', { params: { project_id: projectId, days } })
+      .then((r) => r.data),
+  getCostPerfUsage: (projectId?: string, days = 7) =>
+    http
+      .get<any>('/dashboard/cost-perf-usage', { params: { project_id: projectId, days } })
+      .then((r) => r.data),
   listProcessRecords: (params: Record<string, any>) =>
     http.get<any>('/process-records', { params }).then((r) => r.data),
   ingestProcessRecords: (payload: any) =>

@@ -150,4 +150,110 @@ def test_full_platform_workflow():
         assert dash["total_tokens"] > 0
 
         defs = client.get("/api/v1/metrics/definitions").json()
-        assert len(defs) >= 8
+        assert len(defs) >= 14
+        def_codes = {d["metric_code"] for d in defs}
+        assert {"sdk_llm_cost_cny", "sdk_case_p95_ms", "sdk_llm_p95_ms", "sdk_llm_call_count", "sdk_llm_success_rate", "sdk_sls_query_count"}.issubset(def_codes)
+
+        # 9. SDK Cost / Performance / Call Volume Telemetry Ingest & Aggregation
+        sdk_batch = [
+            {
+                "event_id": "sdk-test-case-1",
+                "project_key": "mall-trade",
+                "version_name": "v2.4.0",
+                "event_name": "sdk.case_exec",
+                "source": "SDK",
+                "producer_name": "@company/e2e-sdk",
+                "trace_id": "run-metrics-001",
+                "dimensions": {
+                    "repo_key": "mall-e2e",
+                    "run_key": "run-metrics-001",
+                    "module": "选商发起",
+                    "engine": "playwright",
+                    "status": "failed",
+                    "case_name": "选商提交 HTTP200 业务异常",
+                    "trigger_type": "CI",
+                },
+                "metrics": {"duration_ms": 2200, "step_count": 4, "retry_count": 0},
+            },
+            {
+                "event_id": "sdk-test-llm-1",
+                "project_key": "mall-trade",
+                "version_name": "v2.4.0",
+                "event_name": "sdk.llm_call",
+                "source": "SDK",
+                "producer_name": "@company/e2e-sdk",
+                "trace_id": "run-metrics-001",
+                "dimensions": {
+                    "repo_key": "mall-e2e",
+                    "run_key": "run-metrics-001",
+                    "capability": "react_diagnosis",
+                    "model": "doubao-seed-2-1-turbo-260628",
+                    "status": "ok",
+                    "module": "选商发起",
+                    "case_name": "选商提交 HTTP200 业务异常",
+                },
+                "metrics": {
+                    "call_count": 2,
+                    "latency_ms": 2400,
+                    "prompt_tokens": 3000,
+                    "completion_tokens": 800,
+                    "total_tokens": 3800,
+                    "estimated_cost_cny": 0.004,
+                },
+            },
+            {
+                "event_id": "sdk-test-tool-sls-1",
+                "project_key": "mall-trade",
+                "version_name": "v2.4.0",
+                "event_name": "sdk.tool_call",
+                "source": "SDK",
+                "producer_name": "@company/e2e-sdk",
+                "trace_id": "run-metrics-001",
+                "dimensions": {
+                    "tool_name": "http_sls_query",
+                    "capability": "react_diagnosis",
+                    "status": "ok",
+                    "module": "选商发起",
+                    "sls_hit": True,
+                },
+                "metrics": {"call_count": 1, "duration_ms": 145},
+            },
+            {
+                "event_id": "sdk-test-report-1",
+                "project_key": "mall-trade",
+                "version_name": "v2.4.0",
+                "event_name": "sdk.report_generated",
+                "source": "SDK",
+                "producer_name": "@company/e2e-sdk",
+                "trace_id": "run-metrics-001",
+                "dimensions": {"repo_key": "mall-e2e", "run_key": "run-metrics-001", "trigger_type": "CI"},
+                "metrics": {"total_ms": 7500, "translate_ms": 900, "diagnose_ms": 5100, "total_cases": 1},
+            },
+        ]
+        ing1 = client.post("/api/v1/ingest/telemetry/events", json=sdk_batch)
+        assert ing1.status_code == 200
+        assert ing1.json() == {"inserted": 4, "skipped_duplicate": 0}
+        # Idempotent replay
+        ing2 = client.post("/api/v1/ingest/telemetry/events", json=sdk_batch)
+        assert ing2.json() == {"inserted": 0, "skipped_duplicate": 4}
+
+        # Verify dedicated endpoint & process-dashboard operations section
+        ops_resp = client.get("/api/v1/dashboard/cost-perf-usage", params={"project_id": proj_id, "days": 7})
+        assert ops_resp.status_code == 200
+        ops = ops_resp.json()
+        assert ops["cost"]["total_tokens"] > 0
+        assert ops["cost"]["estimated_cost_cny"] > 0
+        assert len(ops["cost"]["by_capability"]) >= 2
+        assert len(ops["cost"]["by_model"]) >= 2
+        assert ops["performance"]["case_p95_ms"] >= ops["performance"]["case_p50_ms"] > 0
+        assert ops["performance"]["llm_p95_ms"] >= ops["performance"]["llm_p50_ms"] > 0
+        assert ops["performance"]["report_avg_ms"] > 0
+        assert ops["usage"]["llm_call_total"] > 0
+        assert 0 < ops["usage"]["llm_success_rate"] <= 100.0
+        assert ops["usage"]["sls_query_total"] >= 1
+        assert ops["usage"]["sls_hit_rate"] > 0
+        assert len(ops["daily_ops_trend"]) == 7
+
+        proc_dash = client.get("/api/v1/process-dashboard", params={"project_id": proj_id, "days": 14}).json()
+        assert proc_dash["operations"]["window_days"] == 14
+        assert len(proc_dash["operations"]["daily_ops_trend"]) == 14

@@ -417,6 +417,40 @@ def ingest_ui_run(payload: UiRunIngest, db: Session = Depends(get_db)):
             review_status="PENDING",
         )
     )
+    # Auto-record sdk.report_generated telemetry if summary_json embeds SDK telemetry snapshot
+    tel = (final_summary or {}).get("telemetry")
+    if isinstance(tel, dict):
+        rep_ev_id = f"sdk-ui-run-report-{payload.run_key}"
+        if not db.scalar(select(TelemetryEvent.id).where(TelemetryEvent.event_id == rep_ev_id)):
+            perf = tel.get("performance") or {}
+            cost = tel.get("cost") or {}
+            db.add(
+                TelemetryEvent(
+                    event_id=rep_ev_id,
+                    project_id=proj.id,
+                    version_id=ver.id if ver else None,
+                    event_name="sdk.report_generated",
+                    source="SDK",
+                    producer_name=payload.runner_node or "@company/e2e-sdk",
+                    trace_id=payload.run_key,
+                    dimensions={
+                        "repo_key": payload.repo_key or payload.project_key,
+                        "run_key": payload.run_key,
+                        "trigger_type": payload.trigger_type,
+                        "env_name": payload.env_name,
+                    },
+                    metrics={
+                        "total_ms": int(perf.get("reportTotalMs") or 0),
+                        "translate_ms": int(perf.get("translateMs") or 0),
+                        "diagnose_ms": int(perf.get("diagnoseMs") or 0),
+                        "total_cases": total,
+                        "failed_cases": failed,
+                        "total_tokens": int(cost.get("totalTokens") or 0),
+                        "estimated_cost_cny": float(cost.get("estimatedCostCny") or 0.0),
+                    },
+                    occurred_at=datetime.utcnow(),
+                )
+            )
     db.commit()
     db.refresh(run)
     recompute_project_metrics(db, proj.id)

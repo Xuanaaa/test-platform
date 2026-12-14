@@ -67,10 +67,232 @@ SAMPLE_TEST_PLAN_MD = """# v2.4.0 促销中心测试方案与风险矩阵
 """
 
 
+def _seed_sdk_telemetry_demo(db: Session, project: Project, version: Version | None) -> None:
+    """Idempotently seed 7-day realistic SDK cost/perf/usage telemetry for demo project."""
+    if db.scalar(
+        select(TelemetryEvent.id).where(TelemetryEvent.event_id == "seed-sdk-llm-day-0-0")
+    ):
+        return
+    now = datetime.utcnow()
+    vid = version.id if version else None
+
+    daily_profiles = [
+        {"cases": 8, "yaml": 3, "diag": 1, "sls": 1, "sls_hit": True, "mod": "满减与优惠券叠加"},
+        {"cases": 11, "yaml": 4, "diag": 2, "sls": 1, "sls_hit": True, "mod": "选商发起"},
+        {"cases": 9, "yaml": 3, "diag": 1, "sls": 0, "sls_hit": False, "mod": "逆向退款与券回滚"},
+        {"cases": 14, "yaml": 5, "diag": 2, "sls": 2, "sls_hit": True, "mod": "选商发起"},
+        {"cases": 12, "yaml": 4, "diag": 1, "sls": 1, "sls_hit": False, "mod": "交易主流程"},
+        {"cases": 16, "yaml": 6, "diag": 2, "sls": 2, "sls_hit": True, "mod": "满减与优惠券叠加"},
+        {"cases": 15, "yaml": 5, "diag": 2, "sls": 2, "sls_hit": True, "mod": "选商发起"},
+    ]
+
+    for day_idx, prof in enumerate(daily_profiles):
+        dt = now - timedelta(days=6 - day_idx)
+        run_key = f"gl-demo-day-{day_idx + 1}"
+        # 1. Case exec events (Playwright fast + Midscene YAML slower)
+        for ci in range(prof["cases"]):
+            is_yaml = ci < prof["yaml"]
+            dur = (9200 + ci * 1850 + day_idx * 400) if is_yaml else (1400 + ci * 320)
+            db.add(
+                TelemetryEvent(
+                    event_id=f"seed-sdk-case-d{day_idx}-c{ci}",
+                    project_id=project.id,
+                    version_id=vid,
+                    event_name="sdk.case_exec",
+                    source="SDK",
+                    producer_name="@company/e2e-sdk",
+                    trace_id=run_key,
+                    dimensions={
+                        "repo_key": "mall-e2e",
+                        "run_key": run_key,
+                        "module": prof["mod"],
+                        "engine": "midscene-yaml" if is_yaml else "playwright",
+                        "status": "failed" if ci < prof["diag"] else "passed",
+                        "case_name": f"{prof['mod']} - 核心场景 #{ci + 1}",
+                        "trigger_type": "CI" if day_idx % 2 == 0 else "MANUAL",
+                        "env_name": "staging",
+                    },
+                    metrics={
+                        "duration_ms": dur,
+                        "step_count": 6 if is_yaml else 4,
+                        "ai_call_count": 4 if is_yaml else 0,
+                        "retry_count": 1 if (ci == 0 and day_idx in (1, 4)) else 0,
+                    },
+                    occurred_at=dt,
+                )
+            )
+            if is_yaml:
+                p_tok = 4600 + ci * 650
+                c_tok = 950 + ci * 140
+                db.add(
+                    TelemetryEvent(
+                        event_id=f"seed-sdk-llm-day-{day_idx}-{ci}",
+                        project_id=project.id,
+                        version_id=vid,
+                        event_name="sdk.llm_call",
+                        source="SDK",
+                        producer_name="@company/e2e-sdk",
+                        trace_id=run_key,
+                        dimensions={
+                            "repo_key": "mall-e2e",
+                            "run_key": run_key,
+                            "capability": "midscene_vision",
+                            "model": "qwen2.5-vl-72b",
+                            "status": "ok",
+                            "module": prof["mod"],
+                            "case_name": f"{prof['mod']} - 核心场景 #{ci + 1}",
+                        },
+                        metrics={
+                            "call_count": 4,
+                            "latency_ms": 2300 + ci * 280,
+                            "prompt_tokens": p_tok,
+                            "completion_tokens": c_tok,
+                            "total_tokens": p_tok + c_tok,
+                        },
+                        occurred_at=dt,
+                    )
+                )
+
+        # 2. ReAct diagnosis LLM + tool calls + SLS queries
+        for di in range(prof["diag"]):
+            p_tok = 2900 + di * 520
+            c_tok = 680 + di * 130
+            is_timeout = day_idx == 2 and di == 0
+            db.add(
+                TelemetryEvent(
+                    event_id=f"seed-sdk-diag-d{day_idx}-{di}",
+                    project_id=project.id,
+                    version_id=vid,
+                    event_name="sdk.llm_call",
+                    source="SDK",
+                    producer_name="@company/e2e-sdk",
+                    trace_id=run_key,
+                    dimensions={
+                        "repo_key": "mall-e2e",
+                        "run_key": run_key,
+                        "capability": "react_diagnosis",
+                        "model": "doubao-seed-2-1-turbo-260628",
+                        "status": "timeout" if is_timeout else "ok",
+                        "module": prof["mod"],
+                        "case_name": f"{prof['mod']} - 核心场景 #{di + 1}",
+                    },
+                    metrics={
+                        "call_count": 2,
+                        "latency_ms": 4800 if is_timeout else (2150 + di * 410),
+                        "prompt_tokens": p_tok,
+                        "completion_tokens": c_tok,
+                        "total_tokens": p_tok + c_tok,
+                    },
+                    occurred_at=dt,
+                )
+            )
+            for ti, tname in enumerate(["search_network_timeline", "read_case_source"]):
+                db.add(
+                    TelemetryEvent(
+                        event_id=f"seed-sdk-tool-d{day_idx}-{di}-{ti}",
+                        project_id=project.id,
+                        version_id=vid,
+                        event_name="sdk.tool_call",
+                        source="SDK",
+                        producer_name="@company/e2e-sdk",
+                        trace_id=run_key,
+                        dimensions={
+                            "tool_name": tname,
+                            "capability": "react_diagnosis",
+                            "status": "ok",
+                            "module": prof["mod"],
+                        },
+                        metrics={"call_count": 1, "duration_ms": 4 + ti * 2},
+                        occurred_at=dt,
+                    )
+                )
+
+        for si in range(prof["sls"]):
+            db.add(
+                TelemetryEvent(
+                    event_id=f"seed-sdk-sls-d{day_idx}-{si}",
+                    project_id=project.id,
+                    version_id=vid,
+                    event_name="sdk.tool_call",
+                    source="SDK",
+                    producer_name="@company/e2e-sdk",
+                    trace_id=run_key,
+                    dimensions={
+                        "tool_name": "http_sls_query",
+                        "capability": "react_diagnosis",
+                        "status": "ok",
+                        "module": prof["mod"],
+                        "sls_hit": prof["sls_hit"],
+                    },
+                    metrics={"call_count": 1, "duration_ms": 180 + si * 65},
+                    occurred_at=dt,
+                )
+            )
+
+        # 3. AI translate & report generated events
+        db.add(
+            TelemetryEvent(
+                event_id=f"seed-sdk-trans-d{day_idx}",
+                project_id=project.id,
+                version_id=vid,
+                event_name="sdk.llm_call",
+                source="SDK",
+                producer_name="@company/e2e-sdk",
+                trace_id=run_key,
+                dimensions={
+                    "repo_key": "mall-e2e",
+                    "run_key": run_key,
+                    "capability": "ai_translate",
+                    "model": "doubao-seed-2-1-turbo-260628",
+                    "status": "ok",
+                    "module": prof["mod"],
+                },
+                metrics={
+                    "call_count": 1,
+                    "latency_ms": 1150 + day_idx * 90,
+                    "prompt_tokens": 920,
+                    "completion_tokens": 410,
+                    "total_tokens": 1330,
+                },
+                occurred_at=dt,
+            )
+        )
+        db.add(
+            TelemetryEvent(
+                event_id=f"seed-sdk-report-d{day_idx}",
+                project_id=project.id,
+                version_id=vid,
+                event_name="sdk.report_generated",
+                source="SDK",
+                producer_name="@company/e2e-sdk",
+                trace_id=run_key,
+                dimensions={
+                    "repo_key": "mall-e2e",
+                    "run_key": run_key,
+                    "trigger_type": "CI" if day_idx % 2 == 0 else "MANUAL",
+                    "env_name": "staging",
+                    "sls_enabled": True,
+                },
+                metrics={
+                    "total_ms": 9600 + prof["diag"] * 3800,
+                    "translate_ms": 1280,
+                    "diagnose_ms": prof["diag"] * 3600,
+                    "total_cases": prof["cases"],
+                    "failed_cases": prof["diag"],
+                },
+                occurred_at=dt,
+            )
+        )
+    db.commit()
+
+
 def seed_demo_data(db: Session) -> None:
     ensure_preset_metrics(db)
 
-    if db.scalar(select(Project).where(Project.project_key == "mall-trade")):
+    existing_proj = db.scalar(select(Project).where(Project.project_key == "mall-trade"))
+    if existing_proj:
+        existing_ver = db.scalar(select(Version).where(Version.project_id == existing_proj.id))
+        _seed_sdk_telemetry_demo(db, existing_proj, existing_ver)
         return
 
     now = datetime.utcnow()
@@ -495,4 +717,5 @@ def seed_demo_data(db: Session) -> None:
         )
     )
     db.commit()
+    _seed_sdk_telemetry_demo(db, project, version)
     recompute_project_metrics(db, project.id)

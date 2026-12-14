@@ -91,6 +91,60 @@ PRESET_METRICS = [
         "supported_dims": ["project", "source_system", "model_name"],
         "description": "汇总外部 Agent 交付批次与过程埋点上报的 Token 消耗。",
     },
+    {
+        "metric_code": "sdk_llm_cost_cny",
+        "metric_name": "AI 预估总成本",
+        "category": "COST",
+        "agg_formula": "sum(sdk.llm_call.estimated_cost_cny)",
+        "unit": "元",
+        "supported_dims": ["project", "capability", "model", "module"],
+        "description": "按模型千 Token 单价折算的 AI 执行/排查/翻译/生成总成本（人民币）。",
+    },
+    {
+        "metric_code": "sdk_case_p95_ms",
+        "metric_name": "用例执行 P95 耗时",
+        "category": "PERFORMANCE",
+        "agg_formula": "percentile(sdk.case_exec.duration_ms, 95)",
+        "unit": "ms",
+        "supported_dims": ["project", "engine", "module"],
+        "description": "UI 自动化单条用例执行耗时的 95 分位值，用于识别长尾慢用例。",
+    },
+    {
+        "metric_code": "sdk_llm_p95_ms",
+        "metric_name": "LLM 单次调用 P95 耗时",
+        "category": "PERFORMANCE",
+        "agg_formula": "percentile(sdk.llm_call.latency_ms, 95)",
+        "unit": "ms",
+        "supported_dims": ["project", "capability", "model"],
+        "description": "视觉定位、ReAct 归因与思考翻译单次模型接口响应的 95 分位耗时。",
+    },
+    {
+        "metric_code": "sdk_llm_call_count",
+        "metric_name": "LLM 总调用量",
+        "category": "USAGE",
+        "agg_formula": "sum(sdk.llm_call.call_count)",
+        "unit": "次",
+        "supported_dims": ["project", "capability", "model", "status"],
+        "description": "统计 Midscene 视觉、ReAct 排查、AI 翻译与用例生成的模型调用总次数。",
+    },
+    {
+        "metric_code": "sdk_llm_success_rate",
+        "metric_name": "LLM 调用成功率",
+        "category": "USAGE",
+        "agg_formula": "count(status='ok') / count(total) * 100",
+        "unit": "%",
+        "supported_dims": ["project", "capability", "model"],
+        "description": "衡量模型网关与推理服务可用性，监控超时与错误降级比例。",
+    },
+    {
+        "metric_code": "sdk_sls_query_count",
+        "metric_name": "ReAct 阿里云 SLS 查栈次数",
+        "category": "USAGE",
+        "agg_formula": "count(sdk.tool_call where tool_name='http_sls_query')",
+        "unit": "次",
+        "supported_dims": ["project", "module", "sls_hit"],
+        "description": "Error 级别失败排查触发阿里云 SLS 日志查栈的总次数与命中情况。",
+    },
 ]
 
 
@@ -229,14 +283,23 @@ def compute_dashboard_overview(
 
 def recompute_project_metrics(db: Session, project_id: str) -> int:
     """Snapshot key metrics into tp_metric_aggregate for the current day."""
+    from app.services.cost_perf_engine import compute_cost_perf_usage
+
     overview = compute_dashboard_overview(db, project_id=project_id)
+    ops = compute_cost_perf_usage(db, project_id=project_id, days=7)
     period_key = datetime.utcnow().date().isoformat()
     values = {
         "ai_artifact_count": overview["artifact_total"],
         "evidence_coverage_rate": overview["evidence_coverage_rate"],
         "ui_pass_rate": overview["ui_pass_rate"],
         "ai_avg_duration_ms": overview["avg_delivery_duration_ms"],
-        "ai_token_total": overview["total_tokens"],
+        "ai_token_total": max(overview["total_tokens"], ops["cost"]["total_tokens"]),
+        "sdk_llm_cost_cny": ops["cost"]["estimated_cost_cny"],
+        "sdk_case_p95_ms": ops["performance"]["case_p95_ms"],
+        "sdk_llm_p95_ms": ops["performance"]["llm_p95_ms"],
+        "sdk_llm_call_count": ops["usage"]["llm_call_total"],
+        "sdk_llm_success_rate": ops["usage"]["llm_success_rate"],
+        "sdk_sls_query_count": ops["usage"]["sls_query_total"],
     }
     count = 0
     for code, val in values.items():

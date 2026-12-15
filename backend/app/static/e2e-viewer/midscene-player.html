@@ -252,6 +252,248 @@
     }
 
     /* 1B. Top Midscene Native-Style Video Player (60fps Cursor Glide + Camera Zoom + Crossfade) */
+    .diag-root-cause {
+      display: none;
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.86);
+      border: 1px solid #fecaca;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .diag-root-cause.visible { display: flex; }
+    .diag-rc-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #991b1b;
+    }
+    .diag-item {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 11.5px;
+      color: #1f2937;
+      line-height: 1.5;
+    }
+    .diag-tag {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+    .diag-tag.api { background: #fee2e2; color: #b91c1c; }
+    .diag-tag.toast { background: #fef3c7; color: #b45309; }
+    .diag-code {
+      font-family: var(--th-mono);
+      font-size: 11px;
+      background: #f1f5f9;
+      padding: 0 5px;
+      border-radius: 4px;
+      color: #334155;
+    }
+    .diag-trace-btn {
+      font-family: var(--th-mono);
+      font-size: 10.5px;
+      padding: 0 6px;
+      border-radius: 4px;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #475569;
+      cursor: pointer;
+    }
+    .diag-trace-btn:hover { border-color: #6366f1; color: #4338ca; }
+    .diag-tag.net { background: #ffedd5; color: #c2410c; }
+    .diag-tag.js { background: #fce7f3; color: #be185d; }
+    .diag-cat-pill {
+      display: inline-flex;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 8px;
+      border-radius: 999px;
+      margin-left: 8px;
+      background: #fee2e2;
+      color: #b91c1c;
+      border: 1px solid #fca5a5;
+    }
+    .diag-cat-pill.cat-locator_or_script,
+    .diag-cat-pill.cat-assertion_mismatch {
+      background: #fef3c7;
+      color: #b45309;
+      border-color: #fcd34d;
+    }
+    .diag-cat-pill.cat-frontend_error {
+      background: #fce7f3;
+      color: #be185d;
+      border-color: #f9a8d4;
+    }
+    .diag-cat-pill.cat-network_or_timeout,
+    .diag-cat-pill.cat-auth_or_permission {
+      background: #ffedd5;
+      color: #c2410c;
+      border-color: #fdba74;
+    }
+    .diag-summary-box {
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 4px;
+    }
+    .diag-summary-box.visible { display: flex; }
+    .diag-impact-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid transparent;
+    }
+    .diag-impact-pill.impact-product_bug { background: #fee2e2; color: #b91c1c; border-color: #fca5a5; }
+    .diag-impact-pill.impact-script_issue { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+    .diag-impact-pill.impact-env_or_auth { background: #fff7ed; color: #c2410c; border-color: #fed7aa; }
+    .diag-impact-pill.impact-needs_confirm { background: #f3e8ff; color: #7e22ce; border-color: #d8b4fe; }
+    .diag-pm-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      background: rgba(255, 255, 255, 0.72);
+      border: 1px solid rgba(239, 68, 68, 0.18);
+      border-radius: 8px;
+      padding: 8px 11px;
+    }
+    .failure-banner.is-warning .diag-pm-grid {
+      border-color: rgba(245, 158, 11, 0.28);
+    }
+    .diag-pm-row {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: #1f2937;
+    }
+    .diag-pm-label {
+      flex-shrink: 0;
+      width: 58px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #6b7280;
+    }
+    .diag-pm-val {
+      flex: 1;
+      min-width: 0;
+      word-break: break-word;
+    }
+    .diag-pm-row.is-impact .diag-pm-val {
+      font-weight: 600;
+      color: #7f1d1d;
+    }
+    .failure-banner.is-warning .diag-pm-row.is-impact .diag-pm-val {
+      color: #92400e;
+    }
+    .diag-summary-text {
+      font-size: 12.5px;
+      font-weight: 600;
+      line-height: 1.55;
+      color: #7f1d1d;
+    }
+    .diag-suggestion-text {
+      font-size: 12px;
+      line-height: 1.5;
+      color: #991b1b;
+      opacity: 0.92;
+    }
+    .diag-tech-text {
+      margin-top: 5px;
+      padding: 6px 9px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.85);
+      border: 1px solid #e2e8f0;
+      font-family: var(--th-mono);
+      font-size: 11px;
+      line-height: 1.55;
+      color: #334155;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .raw-err-details {
+      margin-top: 6px;
+      font-size: 11.5px;
+      color: #991b1b;
+    }
+    .raw-err-details summary {
+      cursor: pointer;
+      font-weight: 600;
+      user-select: none;
+      color: #b91c1c;
+    }
+    .raw-err-details pre {
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px dashed #fecaca;
+    }
+    .trace-step-list {
+      margin-top: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .trace-step-item {
+      background: rgba(255, 255, 255, 0.88);
+      border: 1px solid #e2e8f0;
+      border-radius: 7px;
+      padding: 6px 9px;
+      font-size: 11px;
+      color: #334155;
+      line-height: 1.5;
+    }
+    .trace-step-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-weight: 600;
+      color: #1e293b;
+    }
+    .trace-tool-tag {
+      font-family: var(--th-mono);
+      font-size: 10.5px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: #eef2ff;
+      color: #4338ca;
+    }
+    .trace-step-obs {
+      margin-top: 4px;
+      font-family: var(--th-mono);
+      font-size: 10.5px;
+      color: #475569;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 76px;
+      overflow-y: auto;
+    }
+
+    .failure-banner.is-warning {
+      background: #fffbeb;
+      border-color: #fde68a;
+      border-left-color: #f59e0b;
+    }
+    .failure-banner.is-warning .failure-banner-title,
+    .failure-banner.is-warning .diag-summary-text {
+      color: #92400e;
+    }
+    .failure-banner.is-warning .diag-suggestion-text {
+      color: #b45309;
+    }
+    .failure-banner.is-warning .diag-root-cause {
+      border-color: #fde68a;
+    }
+
     .video-card {
       background: var(--th-surface);
       border: 1px solid var(--th-border);
@@ -653,16 +895,71 @@
     }
     .l1-group { margin-bottom: 10px; }
     .l1-group:last-child { margin-bottom: 0; }
-    .l1-group-title {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 3px 6px 6px;
-      font-size: 12px;
-      font-weight: 700;
-      color: var(--th-text-secondary);
+    .l1-step-card {
+      border: 1px solid #e5eaf2;
+      border-radius: 12px;
+      background: #ffffff;
+      overflow: hidden;
+      transition: border-color 0.15s, box-shadow 0.15s;
     }
-    .l1-group-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .l1-step-card.is-failed-group {
+      border-color: #fca5a5;
+    }
+    .l1-step-card.is-changed-group {
+      border-color: #fcd34d;
+    }
+    .l1-card-head {
+      width: 100%;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      background: #ffffff;
+      border: 0;
+      cursor: pointer;
+      text-align: left;
+      font-family: inherit;
+    }
+    .l1-card-head:hover { background: #f8fafc; }
+    .l1-group-left {
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+      min-width: 0;
+      flex: 1;
+    }
+    .l1-group-left .dot { margin-top: 5px; }
+    .l1-group-left .action-badge { margin-top: 1px; }
+    .l1-title-text {
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.45;
+      color: var(--th-text);
+      word-break: break-word;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .l1-count-pill {
+      font-size: 11px;
+      font-weight: 500;
+      color: #64748b;
+      background: #f1f5f9;
+      border-radius: 999px;
+      padding: 1px 7px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .l1-card-children {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px 10px 10px 18px;
+      background: #fafbfd;
+      border-top: 1px dashed #e5eaf2;
+    }
     .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
     .dot.passed { background: var(--th-success); }
     .dot.changed { background: var(--th-warning); }
@@ -674,15 +971,54 @@
       display: flex;
       flex-direction: column;
       gap: 5px;
-      border: 1px solid #e7ecf5;
+      border: 1px solid #e5eaf2;
       border-left: 3px solid transparent;
       border-radius: 12px;
       background: #ffffff;
-      padding: 9px 12px;
-      margin-bottom: 7px;
+      padding: 10px 12px;
+      margin-bottom: 0;
       cursor: pointer;
       text-align: left;
+      font-size: 13px;
       transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+    }
+    .l2-item.is-sub {
+      border-radius: 9px;
+      padding: 8px 10px;
+      font-size: 12px;
+      border-color: #e7ecf5;
+    }
+    .l2-item.is-sub .l2-title {
+      font-weight: 500;
+      color: #334155;
+    }
+    .lang-switch {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px;
+      border-radius: 7px;
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      gap: 2px;
+      margin-right: 4px;
+    }
+    .lang-switch-btn {
+      border: 0;
+      background: transparent;
+      color: #64748b;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 5px;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.12s ease;
+    }
+    .lang-switch-btn:hover { color: #18181b; }
+    .lang-switch-btn.active {
+      background: #ffffff;
+      color: #4f46e5;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
     }
     .l2-item:last-child { margin-bottom: 0; }
     .l2-item:hover { border-color: #cbd5e1; box-shadow: 0 4px 12px rgba(31, 41, 55, 0.06); }
@@ -714,16 +1050,91 @@
     .l2-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
     .l2-left { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
     .step-seq { font-family: var(--th-mono); font-size: 11px; font-weight: 700; color: var(--th-text-muted); flex-shrink: 0; }
-    .src-badge {
-      font-size: 10px; font-weight: 700; padding: 1px 6px;
-      border-radius: 5px; color: #ffffff; text-transform: uppercase; flex-shrink: 0;
+    .action-badge {
+      font-size: 11px; font-weight: 600; padding: 1px 7px;
+      border-radius: 5px; flex-shrink: 0; border: 1px solid transparent;
+      line-height: 1.45;
     }
-    .src-ai { background: var(--th-ai); }
-    .src-playwright { background: var(--th-pw); }
-    .src-snapshot { background: var(--th-snap); }
+    .act-interact { background: #eef2ff; color: #4338ca; border-color: #c7d2fe; }
+    .act-wait { background: #fef3c7; color: #b45309; border-color: #fde68a; }
+    .act-assert { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+    .act-plan { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
+    .act-nav { background: #f0f9ff; color: #0369a1; border-color: #bae6fd; }
+    .act-fail { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+    .act-default { background: #f1f5f9; color: #475569; border-color: #e2e8f0; }
+
+    .src-badge {
+      font-size: 10px; font-weight: 500; padding: 1px 5px;
+      border-radius: 4px; background: #f1f5f9; color: #64748b;
+      border: 1px solid #e2e8f0; flex-shrink: 0;
+    }
+    .l2-inline-thought {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: #64748b;
+      padding-top: 5px;
+      border-top: 1px dashed #e5e7eb;
+    }
+    .l2-inline-thought strong {
+      color: #475569;
+      font-weight: 600;
+      margin-right: 4px;
+    }
+    .thought-box {
+      display: none;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-left: 3px solid #6366f1;
+      border-radius: 10px;
+      padding: 10px 13px;
+    }
+    .thought-box.visible { display: block; }
+    .thought-box-title { font-size: 11.5px; font-weight: 700; color: #4338ca; margin-bottom: 5px; }
+    .thought-box-body {
+      font-size: 12px; line-height: 1.55; color: #334155;
+      white-space: pre-wrap; word-break: break-word;
+      max-height: 150px; overflow-y: auto;
+    }
     .l2-title {
       font-weight: 600; color: var(--th-text);
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0;
+      display: flex; align-items: center; gap: 5px;
+    }
+    .l2-title-text {
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0; max-width: 55%;
+    }
+    .val-chip {
+      display: inline-flex;
+      align-items: center;
+      font-family: var(--th-mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #334155;
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      border-radius: 5px;
+      padding: 0 6px;
+      line-height: 1.5;
+      min-width: 40px;
+      max-width: 190px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex-shrink: 1;
+    }
+    .l2-item.is-changed .val-chip {
+      background: #fef3c7;
+      border-color: #fcd34d;
+      color: #92400e;
+    }
+    .detail-title-main .val-chip {
+      font-size: 12px;
+      margin-left: 4px;
+      vertical-align: middle;
     }
     .l2-right-meta { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
     .time-pill {
@@ -938,17 +1349,6 @@
       .diff-compare { grid-template-columns: 1fr; }
     }
   </style>
-  <style>
-    /* Compact 16:9 video-only embed mode (used by Case Catalog preview, reusing the exact same SDK player) */
-    body.video-only { margin: 0; background: #0b1220; overflow: hidden; }
-    body.video-only .shell { padding: 0 !important; max-width: none !important; height: 100vh !important; display: flex !important; flex-direction: column !important; gap: 0 !important; }
-    body.video-only .drawer-header,
-    body.video-only .failure-banner,
-    body.video-only .steps-section { display: none !important; }
-    body.video-only #pane-replay { padding: 0 !important; margin: 0 !important; flex: 1 !important; display: flex !important; flex-direction: column !important; min-height: 0 !important; }
-    body.video-only .video-card { margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; flex: 1 !important; display: flex !important; flex-direction: column !important; min-height: 0 !important; background: #0b1220 !important; }
-    body.video-only .midscene-player-stage { flex: 1 !important; height: 100% !important; min-height: 0 !important; aspect-ratio: auto !important; border-radius: 0 !important; }
-  </style>
 </head>
 <body>
   <div class="shell">
@@ -960,6 +1360,10 @@
           <span class="case-title" id="caseTitle">正在加载用例回放...</span>
         </div>
         <div class="header-actions">
+          <div class="lang-switch" id="drawerLangSwitch" title="切换英文 AI 思考与描述的中/英文显示（中文内容不受影响）">
+            <button type="button" class="lang-switch-btn active" data-lang="zh">中</button>
+            <button type="button" class="lang-switch-btn" data-lang="en">EN</button>
+          </div>
           <span class="nav-counter" id="navCounter" style="display:none"></span>
           <button class="btn btn-icon" id="prevCaseBtn" type="button" title="上一条用例" aria-label="上一条用例" style="display:none">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
@@ -1007,10 +1411,31 @@
     <div class="tab-pane active" id="pane-replay">
       <section class="failure-banner" id="failureBanner">
         <div class="failure-banner-head">
-          <div class="failure-banner-title">✖ 用例执行失败原因</div>
+          <div class="failure-banner-title">
+            <span>✖ 失败原因</span>
+            <span class="diag-cat-pill" id="failureCategoryBadge" style="display:none"></span>
+            <span class="diag-impact-pill" id="failureImpactBadge" style="display:none"></span>
+          </div>
           <button class="btn" id="jumpFailBtn" type="button" style="height:24px;font-size:11px;">定位到失败步骤</button>
         </div>
-        <pre class="failure-banner-msg" id="failureBannerMsg"></pre>
+        <div class="diag-summary-box" id="failureSummaryBox">
+          <div class="diag-pm-grid" id="failurePmGrid" style="display:none"></div>
+          <div class="diag-summary-text" id="failureSummaryText"></div>
+          <div class="diag-suggestion-text" id="failureSuggestionText" style="display:none"></div>
+        </div>
+        <div class="diag-root-cause" id="failureDiagnosticsBox"></div>
+        <details class="raw-err-details" id="techDetailDetails" style="display:none">
+          <summary>查看研发技术细节（接口 / 函数 / 堆栈）</summary>
+          <div class="diag-tech-text" id="techDetailText"></div>
+        </details>
+        <details class="raw-err-details" id="investigationTraceDetails" style="display:none">
+          <summary id="investigationTraceSummary">查看 AI 排查过程</summary>
+          <div class="trace-step-list" id="investigationTraceList"></div>
+        </details>
+        <details class="raw-err-details" id="rawFailureDetails" open>
+          <summary id="rawFailureSummary" style="display:none">查看原始报错与堆栈</summary>
+          <pre class="failure-banner-msg" id="failureBannerMsg"></pre>
+        </details>
       </section>
 
       <section class="video-card">
@@ -1134,6 +1559,11 @@
               <div class="diff-reason" id="diffReason"></div>
             </div>
 
+            <div class="thought-box" id="thoughtBox">
+              <div class="thought-box-title">AI 思考与判定过程 (Thought)</div>
+              <div class="thought-box-body" id="thoughtBoxBody"></div>
+            </div>
+
             <div class="kv-grid">
               <div class="kv-card">
                 <div class="kv-label">当次执行值</div>
@@ -1203,6 +1633,10 @@
         <h4>运行参数与重试记录</h4>
         <div class="labels-grid" id="moreParamsGrid"></div>
       </div>
+      <div class="info-card" id="moreDiagnosticsCard" style="display:none">
+        <h4>捕获到的接口业务异常与页面 Toast 提示</h4>
+        <div class="history-list" id="moreDiagnosticsList"></div>
+      </div>
       <div class="info-card" id="moreAttachmentsCard" style="display:none">
         <h4>附件</h4>
         <div class="history-list" id="moreAttachmentsList"></div>
@@ -1217,17 +1651,26 @@
       const allureParam = params.get('allure');
       const autoPlay = params.get('auto-play') === '1';
       const inDrawer = params.get('in-drawer') === '1';
-      const videoOnly = params.get('video-only') === '1';
-      if (videoOnly) document.body.classList.add('video-only');
       const caseIdxParam = Number(params.get('case-index') || '0');
       const caseTotalParam = Number(params.get('case-total') || '0');
+      const enLangParam = params.get('en-lang');
 
       const STEP_SLOT_MS = 1500; // Each action occupies a smooth 1.5s continuous timeline slot
       const POINTER_PHASE = 0.375; // Match Midscene StepScene POINTER_PHASE = 0.375
       const CROSSFADE_START = 0.62;
       const CROSSFADE_END = 0.84;
 
+      let initialEnLang = 'zh';
+      if (enLangParam === 'en' || enLangParam === 'zh') {
+        initialEnLang = enLangParam;
+      } else {
+        try {
+          if (localStorage.getItem('e2e-report-en-lang') === 'en') initialEnLang = 'en';
+        } catch {}
+      }
+
       const state = {
+        enLang: initialEnLang,
         payload: null,
         allureData: null,
         flatEvents: [],
@@ -1274,7 +1717,21 @@
         copyScriptBtn: document.getElementById('copyScriptBtn'),
         scriptCodeContainer: document.getElementById('scriptCodeContainer'),
         failureBanner: document.getElementById('failureBanner'),
+        failureCategoryBadge: document.getElementById('failureCategoryBadge'),
+        failureImpactBadge: document.getElementById('failureImpactBadge'),
+        failureSummaryBox: document.getElementById('failureSummaryBox'),
+        failurePmGrid: document.getElementById('failurePmGrid'),
+        failureSummaryText: document.getElementById('failureSummaryText'),
+        failureSuggestionText: document.getElementById('failureSuggestionText'),
+        rawFailureDetails: document.getElementById('rawFailureDetails'),
+        rawFailureSummary: document.getElementById('rawFailureSummary'),
         failureBannerMsg: document.getElementById('failureBannerMsg'),
+        failureDiagnosticsBox: document.getElementById('failureDiagnosticsBox'),
+        techDetailDetails: document.getElementById('techDetailDetails'),
+        techDetailText: document.getElementById('techDetailText'),
+        investigationTraceDetails: document.getElementById('investigationTraceDetails'),
+        investigationTraceSummary: document.getElementById('investigationTraceSummary'),
+        investigationTraceList: document.getElementById('investigationTraceList'),
         jumpFailBtn: document.getElementById('jumpFailBtn'),
         playerStage: document.getElementById('playerStage'),
         emptyState: document.getElementById('emptyState'),
@@ -1316,6 +1773,8 @@
         diffExpected: document.getElementById('diffExpected'),
         diffActual: document.getElementById('diffActual'),
         diffReason: document.getElementById('diffReason'),
+        thoughtBox: document.getElementById('thoughtBox'),
+        thoughtBoxBody: document.getElementById('thoughtBoxBody'),
         detailActualVal: document.getElementById('detailActualVal'),
         detailL1Step: document.getElementById('detailL1Step'),
         detailActionMeta: document.getElementById('detailActionMeta'),
@@ -1390,6 +1849,383 @@
           .replace(/</g, '&lt;')
           .replace(/>/g, '&gt;')
           .replace(/"/g, '&quot;');
+      }
+
+      /** Translate an English AI thought/description string into Chinese when enLang === 'zh' and translation exists. Never reverse-translates Chinese! */
+      function tEn(str) {
+        if (typeof str !== 'string') return '';
+        const trimmed = str.trim();
+        if (!trimmed || state.enLang !== 'zh') return str;
+        const dict = state.payload && state.payload.i18n && state.payload.i18n.zh;
+        if (dict && typeof dict[trimmed] === 'string' && dict[trimmed].trim()) {
+          return dict[trimmed];
+        }
+        return str;
+      }
+
+      function applyDrawerEnLang(lang, broadcastToParent) {
+        state.enLang = lang === 'en' ? 'en' : 'zh';
+        try { localStorage.setItem('e2e-report-en-lang', state.enLang); } catch {}
+        document.querySelectorAll('#drawerLangSwitch .lang-switch-btn').forEach((b) => {
+          b.classList.toggle('active', b.dataset.lang === state.enLang);
+        });
+        if (broadcastToParent && inDrawer && window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: 'e2e-lang-change', lang: state.enLang }, '*');
+        }
+        if (state.payload) {
+          renderStepsList();
+          if (state.currentIndex >= 0) syncStepUiForIndex(state.currentIndex);
+        }
+      }
+
+      document.querySelectorAll('#drawerLangSwitch .lang-switch-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.lang === state.enLang);
+        btn.addEventListener('click', () => applyDrawerEnLang(btn.dataset.lang, true));
+      });
+      window.addEventListener('message', (ev) => {
+        const msg = ev && ev.data;
+        if (msg && msg.type === 'e2e-lang-change' && (msg.lang === 'zh' || msg.lang === 'en')) {
+          applyDrawerEnLang(msg.lang, false);
+        }
+      });
+
+      const ACTION_ZH_MAP = {
+        // Midscene AI actions
+        aiwaitfor: '等待',
+        waitfor: '等待',
+        aiact: '智能操作',
+        ai: '智能操作',
+        act: '智能操作',
+        plan: '规划',
+        planning: '规划',
+        insight: '识别',
+        locate: '定位',
+        ailocate: '定位',
+        aiassert: '断言',
+        assert: '断言',
+        aiquery: '提取',
+        query: '提取',
+        aiboolean: '判断',
+        boolean: '判断',
+        aistring: '提取文本',
+        ainumber: '提取数值',
+        aiask: '问答',
+        ask: '问答',
+        aitap: '点击',
+        tap: '点击',
+        aidoubleclick: '双击',
+        doubleclick: '双击',
+        airightclick: '右键',
+        rightclick: '右键',
+        aiinput: '输入',
+        input: '输入',
+        aihover: '悬停',
+        aiscroll: '滚动',
+        scroll: '滚动',
+        aikeyboardpress: '按键',
+        keyboardpress: '按键',
+        draganddrop: '拖拽',
+        sleep: '延时',
+        javascript: '脚本',
+        evaluate: '脚本',
+        // Playwright DOM & browser actions
+        goto: '打开页面',
+        setcontent: '加载页面',
+        reload: '刷新',
+        goback: '后退',
+        goforward: '前进',
+        click: '点击',
+        dblclick: '双击',
+        fill: '输入',
+        type: '键入',
+        press: '按键',
+        presssequentially: '键入',
+        clear: '清空',
+        hover: '悬停',
+        focus: '聚焦',
+        blur: '失焦',
+        check: '勾选',
+        uncheck: '取消勾选',
+        selectoption: '选择',
+        setinputfiles: '上传文件',
+        dragto: '拖拽',
+        scrollintoviewifneeded: '滚动',
+        waitforselector: '等待元素',
+        waitforurl: '等待跳转',
+        waitforloadstate: '等待加载',
+        waitforresponse: '等待接口',
+        waitforrequest: '等待请求',
+        waitfortimeout: '延时',
+        screenshot: '截图',
+      };
+
+      function getActionZhLabel(actionType, ev, step) {
+        const raw = String(actionType || '').trim();
+        const key = raw.toLowerCase().replace(/[\s_-]+/g, '');
+        // Never display meaningless "快照" as an action badge: infer real intent!
+        if (key === 'stepsnapshot' || key === 'failuresnapshot' || key === 'snapshot') {
+          const text = String((ev && ev.title) || (step && step.title) || '');
+          if (key === 'failuresnapshot' || (ev && ev.status === 'failed')) {
+            return /校验|验证|断言|assert|expect/i.test(text) ? '断言失败' : '步骤失败';
+          }
+          if (/校验|验证|断言|检查|assert|expect|verify|check/i.test(text)) return '校验';
+          return '步骤';
+        }
+        if (ACTION_ZH_MAP[key]) return ACTION_ZH_MAP[key];
+        const lower = raw.toLowerCase();
+        if (ACTION_ZH_MAP[lower]) return ACTION_ZH_MAP[lower];
+        return raw || '操作';
+      }
+
+      function getActionCategoryClass(actionType, ev) {
+        const key = String(actionType || '').toLowerCase().replace(/[\s_-]+/g, '');
+        if ((ev && ev.status === 'failed') || key === 'failuresnapshot') return 'act-fail';
+        if (['waitfor', 'aiwaitfor', 'waitforselector', 'waitforurl', 'waitforloadstate', 'waitforresponse', 'waitforrequest', 'waitfortimeout', 'sleep'].includes(key)) {
+          return 'act-wait';
+        }
+        if (['assert', 'aiassert', 'query', 'aiquery', 'aiboolean', 'boolean', 'aistring', 'ainumber', 'aiask', 'ask', 'stepsnapshot', 'snapshot'].includes(key)) {
+          return 'act-assert';
+        }
+        if (['goto', 'setcontent', 'reload', 'goback', 'goforward'].includes(key)) {
+          return 'act-nav';
+        }
+        if (['plan', 'planning', 'locate', 'ailocate', 'insight', 'aiact', 'act', 'ai'].includes(key)) {
+          return 'act-plan';
+        }
+        if (['click', 'tap', 'aitap', 'dblclick', 'doubleclick', 'aidoubleclick', 'rightclick', 'airightclick', 'fill', 'type', 'input', 'aiinput', 'press', 'presssequentially', 'keyboardpress', 'aikeyboardpress', 'hover', 'aihover', 'scroll', 'aiscroll', 'check', 'uncheck', 'selectoption', 'setinputfiles', 'dragto', 'draganddrop', 'clear'].includes(key)) {
+          return 'act-interact';
+        }
+        return 'act-default';
+      }
+
+      function extractThought(ev) {
+        const d = ev && ev.details;
+        if (!d) return '';
+        const candidates = [
+          d.thought,
+          d.output && d.output.thought,
+          d.output && d.output.reason,
+          d.output && d.output.explanation,
+        ];
+        for (const c of candidates) {
+          if (typeof c === 'string' && c.trim()) return tEn(c.trim());
+        }
+        return '';
+      }
+
+      function cleanPlaywrightSelectorText(rest) {
+        return String(rest || '')
+          .replace(/\blocator\(\s*['"]([^'"]+)['"]\s*\)/g, '$1')
+          .replace(/[\[(]\s*masked password input\s*[\])]/gi, '密码输入框')
+          .replace(/\(\s*\d+\s*chars\s*\)/gi, '')
+          .trim();
+      }
+
+      function stripSnapshotNoise(raw) {
+        return String(raw || '')
+          .replace(/^(Step Snapshot|Failure Snapshot)\s*[:\-]\s*/i, '')
+          .replace(/\s*\(\s*(Failed State|Step Snapshot|Initial State|Final State)\s*\)\s*$/i, '')
+          .trim();
+      }
+
+      function formatFriendlyStepTitle(rawTitle) {
+        const raw = stripSnapshotNoise(rawTitle);
+        if (!raw) return '执行步骤';
+        const msPrefixMatch = raw.match(
+          /^(ai[a-z]+|waitfor|act|plan|insight|locate|assert|query|tap|input|hover|scroll|keyboardpress|sleep|javascript)\s*(?:-\s*[a-z]+\s*)?[:\-]\s*(.*)$/i,
+        );
+        if (msPrefixMatch) {
+          const prefixKey = msPrefixMatch[1].toLowerCase();
+          const zh = ACTION_ZH_MAP[prefixKey] || msPrefixMatch[1];
+          const body = tEn(msPrefixMatch[2].trim());
+          return body ? `${zh}：${body}` : zh;
+        }
+        return tEn(raw);
+      }
+
+      /** Split an L1 step title into { badgeLabel, catClass, cleanTitle } for unified L1 card headers */
+      function parseL1HeaderInfo(step, firstEv) {
+        const raw = stripSnapshotNoise(step.title);
+        const msPrefixMatch = raw.match(
+          /^(ai[a-z]+|waitfor|act|plan|insight|locate|assert|query|tap|input|hover|scroll|keyboardpress|sleep|javascript)\s*(?:-\s*[a-z]+\s*)?[:\-]\s*(.*)$/i,
+        );
+        if (msPrefixMatch) {
+          const prefixKey = msPrefixMatch[1].toLowerCase();
+          const badgeLabel = ACTION_ZH_MAP[prefixKey] || msPrefixMatch[1];
+          const catClass = getActionCategoryClass(prefixKey, step);
+          const body = tEn(msPrefixMatch[2].trim()) || tEn(raw);
+          return { badgeLabel, catClass, cleanTitle: body };
+        }
+        return { badgeLabel: '', catClass: '', cleanTitle: tEn(raw) || '执行步骤' };
+      }
+
+      function extractCoreText(rawTitle) {
+        return stripSnapshotNoise(rawTitle)
+          .replace(
+            /^(ai[a-z]+|waitfor|act|plan|insight|locate|assert|query|tap|input|hover|scroll|keyboardpress|sleep|javascript)\s*(?:-\s*[a-z]+\s*)?[:\-]\s*/i,
+            '',
+          )
+          .replace(
+            /^(等待|智能操作|规划|识别|定位|断言|提取|点击|双击|右键|输入|键入|悬停|滚动|按键|打开页面|加载页面|校验|步骤)[:：\s]+/,
+            '',
+          )
+          .trim()
+          .toLowerCase();
+      }
+
+      function isSameSemanticText(a, b) {
+        if (!a || !b) return false;
+        if (a === b) return true;
+        const shorter = Math.min(a.length, b.length);
+        if (shorter >= 6 && (a.includes(b) || b.includes(a))) return true;
+        return false;
+      }
+
+      /** Build the concrete, human-readable description for an L2 event (replacing raw selectors & empty stubs) */
+      function buildEventDisplayInfo(ev, step, localIdx, siblingEvents) {
+        const actionZh = getActionZhLabel(ev.actionType, ev, step);
+        const catClass = getActionCategoryClass(ev.actionType, ev);
+        const key = String(ev.actionType || '').toLowerCase().replace(/[\s_-]+/g, '');
+        const thought = extractThought(ev);
+        const d = ev.details || {};
+        const rawTitle = stripSnapshotNoise(ev.title);
+
+        let desc = rawTitle;
+        let inlineValue = '';
+        let valueReplacesDesc = false;
+
+        // 1. Midscene Plan: show concrete plan log / finalAnswer / thought summary (NEVER "规划执行"!)
+        if (key === 'plan' || key === 'planning') {
+          const planLog = d.output && typeof d.output.log === 'string' ? tEn(d.output.log.trim()) : '';
+          const finalAns = d.output && typeof d.output.finalAnswer === 'string' ? tEn(d.output.finalAnswer.trim()) : '';
+          const firstActionLoc =
+            d.output && Array.isArray(d.output.actions) && d.output.actions[0]
+              ? d.output.actions[0]?.param?.locate?.description ||
+                d.output.actions[0]?.param?.locate?.prompt ||
+                d.output.actions[0]?.type
+              : '';
+          if (planLog) {
+            desc = planLog;
+          } else if (finalAns) {
+            desc = finalAns;
+          } else if (firstActionLoc) {
+            desc = tEn(String(firstActionLoc));
+          } else if (thought) {
+            desc = thought.split(/[。.!?\n]/)[0].trim() || thought;
+          }
+        }
+        // 2. Midscene concrete UI actions (Hover / Tap / Input / Scroll / RightClick / DoubleClick): show exact target element + inline input value
+        else if (
+          ev.source === 'ai' &&
+          ['hover', 'aihover', 'tap', 'aitap', 'click', 'doubleclick', 'aidoubleclick', 'rightclick', 'airightclick', 'input', 'aiinput', 'scroll', 'aiscroll', 'keyboardpress', 'aikeyboardpress'].includes(key)
+        ) {
+          const locDesc =
+            d.param?.locate?.description ||
+            d.param?.locate?.prompt ||
+            ev.highlight?.description ||
+            '';
+          const inputVal = d.param?.value || d.param?.keyName || '';
+          if (locDesc) {
+            desc = tEn(String(locDesc).trim());
+            if (inputVal && !isSameSemanticText(extractCoreText(desc), extractCoreText(String(inputVal)))) {
+              inlineValue = String(inputVal).trim();
+            }
+          } else if (inputVal) {
+            desc = '';
+            inlineValue = String(inputVal).trim();
+            valueReplacesDesc = true;
+          } else {
+            desc = tEn(rawTitle.replace(/^(act|hover|tap|input|scroll)\s*[:\-]\s*/i, '').trim());
+          }
+        }
+        // 3. Midscene WaitFor: keep every polling round visible and clarify whether this check matched or not
+        else if (key === 'waitfor' || key === 'aiwaitfor') {
+          const waitEvents = (siblingEvents || []).filter((m) =>
+            /waitfor/i.test(String(m.ev.actionType || '') + ' ' + String(m.ev.title || '')),
+          );
+          const cleanBody = rawTitle.replace(/^(aiwaitfor|waitfor)\s*(?:-\s*waitfor\s*)?[:\-]\s*/i, '').trim();
+          if (waitEvents.length >= 2) {
+            const outVal = d.output;
+            const explicitlyPassed = outVal === true || outVal?.pass === true || outVal?.met === true;
+            const explicitlyFailed = outVal === false || outVal?.pass === false || outVal?.met === false;
+            const isLast = localIdx === siblingEvents.length - 1;
+            let stateHint = '';
+            if (ev.status === 'failed' || explicitlyFailed) stateHint = '未满足条件';
+            else if (explicitlyPassed || (isLast && ev.status === 'passed')) stateHint = '已满足条件';
+            else stateHint = '未满足条件，继续轮询';
+            desc = `第 ${localIdx + 1} 次检查（${stateHint}）`;
+          } else {
+            desc = cleanBody || rawTitle;
+          }
+        }
+        // 4. Midscene Locate / Assert / Query / Insight
+        else if (ev.source === 'ai') {
+          desc = tEn(
+            rawTitle
+              .replace(/^(ai[a-z]+|assert|query|locate|insight|boolean|string|number|ask)\s*(?:-\s*[a-z]+\s*)?[:\-]\s*/i, '')
+              .trim(),
+          );
+        }
+        // 5. Playwright click / dblclick / hover / check / uncheck: show extracted element text directly inside an inline gray value chip!
+        else if (
+          ev.source === 'playwright' &&
+          ['click', 'dblclick', 'hover', 'check', 'uncheck', 'tap'].includes(key)
+        ) {
+          const actual = typeof ev.actualValue === 'string' ? ev.actualValue.trim() : '';
+          if (actual && actual.length <= 60) {
+            desc = '';
+            inlineValue = actual;
+            valueReplacesDesc = true;
+          } else {
+            const pwMatch = rawTitle.match(/^[a-z]+\b\s*(.*)$/i);
+            desc = cleanPlaywrightSelectorText(pwMatch ? pwMatch[1] : rawTitle) || rawTitle;
+          }
+        }
+        // 6. Playwright fill / type / selectOption / setInputFiles / press / goto / setContent:
+        //    Show human fieldLabel (or cleaned selector) + inline dynamic value pill on the SAME line!
+        else if (ev.source === 'playwright') {
+          if (key === 'setcontent') {
+            const stepName = stripSnapshotNoise(step && step.title);
+            desc = stepName || '初始化页面内容';
+          } else if (key === 'goto') {
+            const targetUrl = d.targetUrl || ev.actualValue || rawTitle.replace(/^goto\s+/i, '');
+            desc = '';
+            inlineValue = String(targetUrl || '').trim();
+            valueReplacesDesc = true;
+          } else {
+            const pwMatch = rawTitle.match(
+              /^(goto|setContent|reload|goBack|goForward|click|dblclick|fill|type|press|pressSequentially|clear|hover|focus|blur|check|uncheck|selectOption|setInputFiles|dragTo|waitForSelector|waitForURL|waitForLoadState|waitForResponse|waitForRequest|waitForTimeout)\b\s*(.*)$/i,
+            );
+            const cleanedTarget = cleanPlaywrightSelectorText(pwMatch ? pwMatch[2] : rawTitle) || rawTitle;
+            const fieldLbl = typeof d.fieldLabel === 'string' ? d.fieldLabel.trim() : '';
+            if (d.masked) {
+              desc = fieldLbl && !/请输入/.test(fieldLbl) ? `${fieldLbl}输入框` : '密码输入框';
+            } else {
+              desc = fieldLbl || cleanedTarget;
+            }
+            const dynVal = ev.actualValue || d.inputValue || '';
+            if (dynVal && !isSameSemanticText(extractCoreText(desc), extractCoreText(String(dynVal)))) {
+              inlineValue = String(dynVal).trim();
+            }
+          }
+        }
+        // 7. Snapshot (pure-script / assertion step): show clean business step name directly
+        else {
+          desc = rawTitle || stripSnapshotNoise(step && step.title) || actionZh;
+        }
+
+        const plainSummary = [desc, inlineValue ? `[${inlineValue}]` : ''].filter(Boolean).join(' ') || actionZh;
+
+        return {
+          actionZh,
+          catClass,
+          desc,
+          inlineValue,
+          valueReplacesDesc,
+          plainSummary,
+          thought,
+          isWaitFor: key === 'waitfor' || key === 'aiwaitfor',
+        };
       }
 
       /** Exact Midscene cameraStateForRect algorithm (from replay-scripts.ts) */
@@ -1705,19 +2541,18 @@
         }
       }
 
-      function getActionLabel(actionType) {
-        const key = String(actionType || '').trim();
-        const entry = (state.actionLabels && state.actionLabels[key]) || null;
-        return entry ? entry.label : key.toUpperCase();
-      }
-
       function syncStepUiForIndex(idx) {
         const item = state.flatEvents[idx];
         if (!item) return;
         const ev = item.event;
 
+        const friendlyStepTitle = formatFriendlyStepTitle(item.step.title);
+        const stepSiblings = (item.step.events || []).map((e, i) => ({ ev: e, idx: i }));
+        const localPos = (item.step.events || []).indexOf(ev);
+        const info = buildEventDisplayInfo(ev, item.step, Math.max(0, localPos), stepSiblings);
+
         el.subtitleOverlay.style.display = state.subtitleVisible ? 'inline-flex' : 'none';
-        el.subtitleBadge.textContent = getActionLabel(ev.actionType);
+        el.subtitleBadge.textContent = info.actionZh;
         el.subtitleBadge.className =
           'player-subtitle-badge' +
           (ev.status === 'failed'
@@ -1725,16 +2560,32 @@
             : ev.valueChanged
               ? ' is-changed'
               : '');
-        el.subtitleText.textContent =
-          `[${item.step.title}] ${ev.title}` +
-          (ev.actualValue ? ` → ${ev.actualValue}` : '');
+        el.subtitleText.textContent = info.plainSummary;
 
-        el.detailTitle.textContent = `#${idx + 1} ${ev.title}`;
-        el.detailSub.textContent = `来源: ${ev.source.toUpperCase()} · 状态: ${ev.status.toUpperCase()}`;
+        const detailValPill = info.inlineValue
+          ? `<span class="val-chip">${escapeHtml(info.inlineValue)}</span>`
+          : '';
+        el.detailTitle.innerHTML =
+          `#${idx + 1} [${escapeHtml(info.actionZh)}]` +
+          (info.desc ? ` ${escapeHtml(info.desc)}` : '') +
+          detailValPill;
+        const srcZh = ev.source === 'ai' ? 'AI' : ev.source === 'playwright' ? 'Playwright' : '脚本步骤';
+        const stZh = ev.status === 'passed' ? '通过' : ev.status === 'failed' ? '失败' : ev.status.toUpperCase();
+        el.detailSub.textContent = `来源: ${srcZh} · 状态: ${stZh}`;
         el.detailTimeTag.textContent = `时间节点 ${formatSec((idx * STEP_SLOT_MS) / 1000)}`;
 
-        const errText = ev.error || (item.step.status === 'failed' ? item.step.error?.message : '');
-        if (ev.status === 'failed' || errText) {
+        const errText = (ev.error || (item.step.status === 'failed' ? item.step.error?.message : '') || '').trim();
+        const normErr = (s) => String(s || '').replace(/^Error:\s*/i, '').replace(/\s+/g, ' ').trim();
+        const topErrNorm = normErr(state.topFailureMsg);
+        const stepErrNorm = normErr(errText);
+        const isDupOfTopBanner = Boolean(
+          topErrNorm &&
+            (!stepErrNorm ||
+              topErrNorm === stepErrNorm ||
+              topErrNorm.includes(stepErrNorm) ||
+              stepErrNorm.includes(topErrNorm)),
+        );
+        if ((ev.status === 'failed' || errText) && !isDupOfTopBanner) {
           el.inspErrorWrap.classList.add('visible');
           el.inspError.textContent = errText || '该步骤执行失败';
         } else {
@@ -1750,29 +2601,20 @@
           el.diffBox.classList.remove('visible');
         }
 
+        if (info.thought) {
+          el.thoughtBox.classList.add('visible');
+          el.thoughtBoxBody.textContent = info.thought;
+        } else {
+          el.thoughtBox.classList.remove('visible');
+        }
+
         el.detailActualVal.textContent =
           ev.actualValue || ev.details?.inputValue || ev.details?.targetUrl || '(无额外值)';
-        el.detailL1Step.textContent = item.step.title;
-        el.detailActionMeta.textContent = `${getActionLabel(ev.actionType)} (${ev.actionType}) · ${formatMs(ev.durationMs)}`;
-        if (window.parent && window.parent !== window) {
-          try {
-            const l1Index = state.payload && Array.isArray(state.payload.steps)
-              ? state.payload.steps.findIndex((s) => s.id === item.step.id)
-              : -1;
-            window.parent.postMessage(
-              {
-                type: 'midscene-step-change',
-                eventIndex: idx,
-                stepIndex: l1Index,
-                stepTitle: item.step.title || '',
-                eventTitle: ev.title || '',
-                actionType: ev.actionType || '',
-                status: ev.status || 'passed',
-              },
-              '*',
-            );
-          } catch {}
-        }
+        el.detailL1Step.textContent = friendlyStepTitle;
+        el.detailActionMeta.textContent =
+          info.actionZh === ev.actionType
+            ? `${info.actionZh} · ${formatMs(ev.durationMs)}`
+            : `${info.actionZh} (${ev.actionType}) · ${formatMs(ev.durationMs)}`;
         el.detailUrl.textContent = ev.url || '-';
         el.inspDetails.textContent = JSON.stringify(ev.details || {}, null, 2);
 
@@ -1877,11 +2719,213 @@
         }
 
         const failErr = p.error?.message || (p.steps || []).find((s) => s.status === 'failed')?.error?.message;
+        const diag = p.diagnostics;
+        const fd = p.failureDiagnosis;
+        const sa = p.silentAudit;
+        const apiErrors = Array.isArray(diag?.apiErrors) ? diag.apiErrors : [];
+        const reqFailures = Array.isArray(diag?.requestFailures) ? diag.requestFailures : [];
+        const consoleErrors = Array.isArray(diag?.consoleErrors) ? diag.consoleErrors : [];
+        const toasts = Array.isArray(diag?.toasts) ? diag.toasts : [];
+        const isSilentWarning = status === 'passed' && sa && sa.verdict === 'warning';
+
+        const renderEvidenceRows = () => {
+          if (apiErrors.length === 0 && reqFailures.length === 0 && consoleErrors.length === 0 && toasts.length === 0) {
+            el.failureDiagnosticsBox.classList.remove('visible');
+            return;
+          }
+          const rows = [];
+          for (const api of apiErrors.slice(-3).reverse()) {
+            const codeChip = api.businessCode ? `<span class="diag-code">code=${escapeHtml(api.businessCode)}</span>` : '';
+            const traceBtn = api.traceId
+              ? `<button type="button" class="diag-trace-btn" data-copy="${escapeHtml(api.traceId)}" title="点击复制链路 ID">traceID: ${escapeHtml(api.traceId)}</button>`
+              : '';
+            rows.push(
+              `<div class="diag-item">` +
+              `<span class="diag-tag api">接口异常</span>` +
+              `<span class="diag-code">${escapeHtml(api.method)} ${escapeHtml(api.url)}</span>` +
+              `<span class="diag-code">HTTP ${escapeHtml(api.httpStatus)}</span>` +
+              codeChip +
+              `<span>「${escapeHtml(api.message)}」</span>` +
+              traceBtn +
+              `</div>`,
+            );
+          }
+          for (const rf of reqFailures.slice(-2).reverse()) {
+            rows.push(
+              `<div class="diag-item">` +
+              `<span class="diag-tag net">网络失败</span>` +
+              `<span class="diag-code">${escapeHtml(rf.method)} ${escapeHtml(rf.url)}</span>` +
+              `<span>${escapeHtml(rf.failureText)}</span>` +
+              `</div>`,
+            );
+          }
+          for (const ce of consoleErrors.slice(-2).reverse()) {
+            rows.push(
+              `<div class="diag-item">` +
+              `<span class="diag-tag js">前端报错</span>` +
+              `<span class="diag-code">${escapeHtml(ce.kind)}</span>` +
+              `<span>${escapeHtml(ce.message)}</span>` +
+              `</div>`,
+            );
+          }
+          for (const t of toasts.slice(-3).reverse()) {
+            rows.push(
+              `<div class="diag-item">` +
+              `<span class="diag-tag toast">页面提示</span>` +
+              `<span>「${escapeHtml(t.text)}」</span>` +
+              `</div>`,
+            );
+          }
+          el.failureDiagnosticsBox.innerHTML = rows.join('');
+          el.failureDiagnosticsBox.classList.add('visible');
+          el.failureDiagnosticsBox.querySelectorAll('.diag-trace-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const val = btn.getAttribute('data-copy') || '';
+              navigator.clipboard?.writeText(val).catch(() => {});
+              const orig = btn.textContent;
+              btn.textContent = '已复制 ✓';
+              setTimeout(() => { btn.textContent = orig; }, 1200);
+            });
+          });
+        };
+
+        const renderInvestigationTrace = (stepsArr) => {
+          const list = Array.isArray(stepsArr) ? stepsArr : [];
+          if (list.length === 0) {
+            el.investigationTraceDetails.style.display = 'none';
+            return;
+          }
+          el.investigationTraceDetails.style.display = 'block';
+          el.investigationTraceDetails.open = false;
+          el.investigationTraceSummary.textContent = `查看 AI ReAct 排查过程（调用 ${list.length} 次工具）`;
+          el.investigationTraceList.innerHTML = list
+            .map(
+              (st) =>
+                `<div class="trace-step-item">` +
+                `<div class="trace-step-head">` +
+                `<span>Step ${escapeHtml(st.step)} · <span class="trace-tool-tag">${escapeHtml(st.toolName)}</span> <code>${escapeHtml(JSON.stringify(st.args || {}))}</code></span>` +
+                `<span class="duration">${formatMs(st.durationMs)}</span>` +
+                `</div>` +
+                (st.thought ? `<div style="margin-top:3px;color:#475569;">思考：${escapeHtml(st.thought)}</div>` : '') +
+                `<div class="trace-step-obs">${escapeHtml(st.observationPreview || '')}</div>` +
+                `</div>`,
+            )
+            .join('');
+        };
+
+        const IMPACT_LABELS = {
+          product_bug: '影响业务功能（产品缺陷）',
+          script_issue: '脚本问题（不影响产品功能）',
+          env_or_auth: '环境/账号阻塞',
+          needs_confirm: '待核对业务预期',
+        };
+
+        const renderPmDiagnosisBlock = (diagObj) => {
+          const impactLvl = diagObj.impactLevel;
+          if (impactLvl && IMPACT_LABELS[impactLvl]) {
+            el.failureImpactBadge.style.display = 'inline-flex';
+            el.failureImpactBadge.textContent = IMPACT_LABELS[impactLvl];
+            el.failureImpactBadge.className = 'diag-impact-pill impact-' + impactLvl;
+          } else {
+            el.failureImpactBadge.style.display = 'none';
+          }
+
+          if (diagObj.phenomenon || diagObj.impact) {
+            const pmRows = [];
+            if (diagObj.phenomenon) {
+              pmRows.push(
+                `<div class="diag-pm-row"><span class="diag-pm-label">页面现象</span><span class="diag-pm-val">${escapeHtml(diagObj.phenomenon)}</span></div>`,
+              );
+            }
+            if (diagObj.summary) {
+              pmRows.push(
+                `<div class="diag-pm-row"><span class="diag-pm-label">问题原因</span><span class="diag-pm-val">${escapeHtml(diagObj.summary)}</span></div>`,
+              );
+            }
+            if (diagObj.impact) {
+              pmRows.push(
+                `<div class="diag-pm-row is-impact"><span class="diag-pm-label">业务影响</span><span class="diag-pm-val">${escapeHtml(diagObj.impact)}</span></div>`,
+              );
+            }
+            if (diagObj.suggestion) {
+              pmRows.push(
+                `<div class="diag-pm-row"><span class="diag-pm-label">后续建议</span><span class="diag-pm-val">${escapeHtml(diagObj.suggestion)}</span></div>`,
+              );
+            }
+            el.failurePmGrid.innerHTML = pmRows.join('');
+            el.failurePmGrid.style.display = 'flex';
+            el.failureSummaryText.style.display = 'none';
+            el.failureSuggestionText.style.display = 'none';
+          } else {
+            el.failurePmGrid.style.display = 'none';
+            el.failureSummaryText.style.display = 'block';
+            el.failureSummaryText.textContent = diagObj.summary || '';
+            if (diagObj.suggestion) {
+              el.failureSuggestionText.style.display = 'block';
+              el.failureSuggestionText.textContent = '后续建议：' + diagObj.suggestion;
+            } else {
+              el.failureSuggestionText.style.display = 'none';
+            }
+          }
+
+          if (diagObj.technicalDetail) {
+            el.techDetailDetails.style.display = 'block';
+            el.techDetailDetails.open = false;
+            el.techDetailText.textContent = diagObj.technicalDetail;
+          } else {
+            el.techDetailDetails.style.display = 'none';
+          }
+        };
+
         if (status === 'failed' || status === 'broken' || failErr) {
+          state.topFailureMsg = failErr || '用例执行失败，请查看下方标红步骤详情';
+          el.failureBanner.classList.remove('is-warning');
           el.failureBanner.classList.add('visible');
-          el.failureBannerMsg.textContent = failErr || '用例执行失败，请查看下方标红步骤详情';
+          el.failureBanner.querySelector('.failure-banner-title > span:first-child').textContent =
+            sa && sa.escalatedToFailed ? '✖ 静默异常升级失败' : '✖ 失败原因';
+          el.jumpFailBtn.style.display = sa && sa.escalatedToFailed ? 'none' : 'inline-flex';
+          el.failureBannerMsg.textContent = state.topFailureMsg;
+
+          if (fd && fd.summary) {
+            el.failureCategoryBadge.style.display = 'inline-flex';
+            el.failureCategoryBadge.textContent = fd.categoryLabel || '执行失败';
+            el.failureCategoryBadge.className = 'diag-cat-pill cat-' + (fd.category || 'unknown');
+            el.failureSummaryBox.classList.add('visible');
+            renderPmDiagnosisBlock(fd);
+            el.rawFailureDetails.style.display = sa && sa.escalatedToFailed ? 'none' : 'block';
+            el.rawFailureSummary.style.display = 'list-item';
+            el.rawFailureDetails.open = false;
+          } else {
+            el.failureCategoryBadge.style.display = 'none';
+            el.failureImpactBadge.style.display = 'none';
+            el.techDetailDetails.style.display = 'none';
+            el.failureSummaryBox.classList.remove('visible');
+            el.rawFailureDetails.style.display = 'block';
+            el.rawFailureSummary.style.display = 'none';
+            el.rawFailureDetails.open = true;
+          }
+          renderEvidenceRows();
+          renderInvestigationTrace(fd?.investigationSteps || sa?.investigationSteps);
+        } else if (isSilentWarning) {
+          state.topFailureMsg = '';
+          el.failureBanner.classList.add('visible', 'is-warning');
+          el.failureBanner.querySelector('.failure-banner-title > span:first-child').textContent = '⚠ 静默异常告警';
+          el.jumpFailBtn.style.display = 'none';
+          el.failureCategoryBadge.style.display = 'inline-flex';
+          el.failureCategoryBadge.textContent = sa.categoryLabel || '轻度告警';
+          el.failureCategoryBadge.className = 'diag-cat-pill cat-assertion_mismatch';
+          el.failureSummaryBox.classList.add('visible');
+          renderPmDiagnosisBlock(sa);
+          el.rawFailureDetails.style.display = 'none';
+          renderEvidenceRows();
+          renderInvestigationTrace(sa?.investigationSteps);
         } else {
-          el.failureBanner.classList.remove('visible');
+          state.topFailureMsg = '';
+          el.failureBanner.classList.remove('visible', 'is-warning');
+          el.failureImpactBadge.style.display = 'none';
+          el.techDetailDetails.style.display = 'none';
+          el.failureDiagnosticsBox.classList.remove('visible');
+          el.investigationTraceDetails.style.display = 'none';
         }
 
         const total = state.flatEvents.length;
@@ -2009,6 +3053,32 @@
             )
             .join('');
         }
+
+        const diagApis = Array.isArray(p.diagnostics?.apiErrors) ? p.diagnostics.apiErrors : [];
+        const diagToasts = Array.isArray(p.diagnostics?.toasts) ? p.diagnostics.toasts : [];
+        if (diagApis.length > 0 || diagToasts.length > 0) {
+          document.getElementById('moreDiagnosticsCard').style.display = 'block';
+          const diagRows = [
+            ...diagApis.map(
+              (a) =>
+                `<div class="history-row"><div class="diag-item"><span class="diag-tag api">接口异常</span>` +
+                `<span class="diag-code">${escapeHtml(a.method)} ${escapeHtml(a.url)}</span>` +
+                `<span class="diag-code">HTTP ${escapeHtml(a.httpStatus)}</span>` +
+                (a.businessCode ? `<span class="diag-code">code=${escapeHtml(a.businessCode)}</span>` : '') +
+                `<span>${escapeHtml(a.message)}</span>` +
+                (a.traceId ? `<span class="diag-code">traceID: ${escapeHtml(a.traceId)}</span>` : '') +
+                `</div><span class="duration">${escapeHtml(formatDateTime(a.timestamp))}</span></div>`,
+            ),
+            ...diagToasts.map(
+              (t) =>
+                `<div class="history-row"><div class="diag-item"><span class="diag-tag toast">页面提示</span>` +
+                `<span>${escapeHtml(t.text)}</span>` +
+                (t.selector ? `<span class="diag-code">${escapeHtml(t.selector)}</span>` : '') +
+                `</div><span class="duration">${escapeHtml(formatDateTime(t.timestamp))}</span></div>`,
+            ),
+          ];
+          document.getElementById('moreDiagnosticsList').innerHTML = diagRows.join('');
+        }
       }
 
       function renderChapterMarkers() {
@@ -2061,7 +3131,7 @@
           card.appendChild(num);
           const tag = document.createElement('span');
           tag.className = 'frame-tag';
-          tag.textContent = getActionLabel(item.event.actionType);
+          tag.textContent = getActionZhLabel(item.event.actionType, item.event, item.step);
           card.appendChild(tag);
           card.addEventListener('click', () => {
             stopPlayback();
@@ -2097,46 +3167,86 @@
                 ? 'changed'
                 : step.status || 'passed';
 
-          group.innerHTML =
-            `<div class="l1-group-title">` +
-            `<div class="l1-group-left"><span class="dot ${groupDotClass}"></span><span>${escapeHtml(step.title)}</span></div>` +
-            `<span class="duration">${formatMs(step.durationMs)}</span>` +
-            `</div>`;
+          const friendlyStepTitle = formatFriendlyStepTitle(step.title);
+          const l1Core = extractCoreText(step.title);
 
-          for (const { ev, idx } of matched) {
+          // Rule 1: Single-event L1 whose L2 text duplicates L1 (e.g. aiAssert, snapshot, single custom Node) -> merge into ONE clean row
+          const firstInfo = buildEventDisplayInfo(matched[0].ev, step, 0, matched);
+          const isSingleDuplicate =
+            matched.length === 1 &&
+            (isSameSemanticText(l1Core, extractCoreText(matched[0].ev.title)) ||
+              isSameSemanticText(l1Core, extractCoreText(firstInfo.desc)));
+
+          // Keep L1 header for multi-event steps (including multi-poll aiWaitFor so users clearly see total wait time + poll count)
+          const isMultiPollWait =
+            matched.length >= 2 &&
+            matched.every((m) => /waitfor/i.test(String(m.ev.actionType || '') + ' ' + String(m.ev.title || '')));
+
+          let eventHost = group;
+          if (!isSingleDuplicate) {
+            const l1Card = document.createElement('div');
+            l1Card.className =
+              'l1-step-card' +
+              (groupDotClass === 'failed'
+                ? ' is-failed-group'
+                : groupDotClass === 'changed'
+                  ? ' is-changed-group'
+                  : '');
+
+            const l1Info = parseL1HeaderInfo(step, matched[0].ev);
+            const l1BadgeHtml = l1Info.badgeLabel
+              ? `<span class="action-badge ${l1Info.catClass}">${escapeHtml(l1Info.badgeLabel)}</span>`
+              : '';
+            const countHint = isMultiPollWait
+              ? `<span class="l1-count-pill">共 ${matched.length} 次检查</span>`
+              : matched.length > 1
+                ? `<span class="l1-count-pill">${matched.length} 步</span>`
+                : '';
+
+            const headBtn = document.createElement('button');
+            headBtn.type = 'button';
+            headBtn.className = 'l1-card-head';
+            headBtn.innerHTML =
+              `<div class="l1-group-left">` +
+              `<span class="dot ${groupDotClass}"></span>` +
+              l1BadgeHtml +
+              `<span class="l1-title-text" title="${escapeHtml(l1Info.cleanTitle)}">${escapeHtml(l1Info.cleanTitle)}</span>` +
+              `</div>` +
+              `<div class="l2-right-meta">${countHint}<span class="duration">${formatMs(step.durationMs)}</span></div>`;
+            headBtn.addEventListener('click', () => {
+              stopPlayback();
+              jumpToStep(matched[0].idx);
+            });
+
+            const childrenWrap = document.createElement('div');
+            childrenWrap.className = 'l1-card-children';
+            l1Card.appendChild(headBtn);
+            l1Card.appendChild(childrenWrap);
+            group.appendChild(l1Card);
+            eventHost = childrenWrap;
+          }
+
+          matched.forEach(({ ev, idx }, localIdx) => {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.dataset.index = String(idx);
             btn.className =
               'l2-item' +
+              (!isSingleDuplicate ? ' is-sub' : '') +
               (ev.status === 'failed'
                 ? ' is-failed'
                 : ev.valueChanged
                   ? ' is-changed'
                   : '');
 
-            const badgeLabel = ev.source === 'playwright' ? 'PW' : ev.source === 'ai' ? 'AI' : 'SNAP';
+            const info = buildEventDisplayInfo(ev, step, localIdx, matched);
+            const srcLabel = ev.source === 'playwright' ? 'PW' : ev.source === 'ai' ? 'AI' : '脚本';
             const stateChip =
               ev.status === 'failed'
                 ? '<span class="state-badge-fail">失败</span>'
                 : ev.valueChanged
                   ? '<span class="state-badge-warn">已变更</span>'
                   : '';
-
-            const displayVal = ev.actualValue || ev.details?.inputValue || ev.details?.targetUrl || '';
-            const normStr = (s) =>
-              String(s || '')
-                .replace(/^(act|plan|insight|locate)\s*-\s*/i, '')
-                .trim()
-                .toLowerCase();
-            const normTitle = normStr(ev.title);
-            const normVal = normStr(displayVal);
-            const isRedundantVal = Boolean(
-              normVal &&
-                (normTitle === normVal ||
-                  normTitle.includes(normVal) ||
-                  normVal.includes(normTitle)),
-            );
 
             let valueRowHtml = '';
             if (ev.valueChanged && ev.expectedTarget && ev.actualValue) {
@@ -2145,30 +3255,44 @@
                 `<span>变更:</span>` +
                 `<code style="text-decoration:line-through;opacity:0.75">${escapeHtml(ev.expectedTarget)}</code>` +
                 `<span>→</span><code>${escapeHtml(ev.actualValue)}</code></div>`;
-            } else if (displayVal && !isRedundantVal) {
-              valueRowHtml = `<div class="l2-inline-value"><span>执行值:</span><code>${escapeHtml(displayVal)}</code></div>`;
             }
+
+            // Show inline AI thought preview on WaitFor checks (explains WHY round 1 didn't match!) and failed AI steps
+            let thoughtRowHtml = '';
+            if (info.thought && (info.isWaitFor || ev.status === 'failed')) {
+              thoughtRowHtml = `<div class="l2-inline-thought"><strong>思考:</strong>${escapeHtml(info.thought)}</div>`;
+            }
+
+            const leadingDotHtml = isSingleDuplicate ? `<span class="dot ${groupDotClass}"></span>` : '';
+            const displayDur = isSingleDuplicate ? Math.max(step.durationMs || 0, ev.durationMs || 0) : ev.durationMs;
+            const titleTextHtml = info.desc ? `<span class="l2-title-text">${escapeHtml(info.desc)}</span>` : '';
+            const inlineChipHtml = info.inlineValue
+              ? `<span class="val-chip" title="${escapeHtml(info.inlineValue)}">${escapeHtml(info.inlineValue)}</span>`
+              : '';
 
             btn.innerHTML =
               `<div class="l2-row-top">` +
               `<div class="l2-left">` +
+              leadingDotHtml +
               `<span class="step-seq">#${idx + 1}</span>` +
-              `<span class="src-badge src-${ev.source}">${badgeLabel}</span>` +
-              `<span class="l2-title" title="${escapeHtml(ev.title)}">${escapeHtml(ev.title)}</span>` +
+              `<span class="action-badge ${info.catClass}">${escapeHtml(info.actionZh)}</span>` +
+              `<span class="l2-title" title="${escapeHtml(info.plainSummary)}">${titleTextHtml}${inlineChipHtml}</span>` +
               `</div>` +
               `<div class="l2-right-meta">` +
               stateChip +
               `<span class="time-pill">${formatSec((idx * STEP_SLOT_MS) / 1000)}</span>` +
-              `<span class="duration">${formatMs(ev.durationMs)}</span>` +
+              `<span class="duration">${formatMs(displayDur)}</span>` +
+              `<span class="src-badge src-${ev.source}">${srcLabel}</span>` +
               `</div></div>` +
-              valueRowHtml;
+              valueRowHtml +
+              thoughtRowHtml;
 
             btn.addEventListener('click', () => {
               stopPlayback();
               jumpToStep(idx);
             });
-            group.appendChild(btn);
-          }
+            eventHost.appendChild(btn);
+          });
 
           el.stepsList.appendChild(group);
         }
@@ -2293,18 +3417,14 @@
           return;
         }
         try {
-          const [replayRes, allureRes, labelsRes] = await Promise.all([
+          const [replayRes, allureRes] = await Promise.all([
             fetch(dataParam, { cache: 'no-store' }),
             allureParam ? fetch(allureParam, { cache: 'no-store' }).catch(() => null) : Promise.resolve(null),
-            fetch('../action-labels.json', { cache: 'no-store' }).catch(() => null),
           ]);
           if (!replayRes.ok) throw new Error('HTTP ' + replayRes.status);
           state.payload = await replayRes.json();
           if (allureRes && allureRes.ok) {
             state.allureData = await allureRes.json();
-          }
-          if (labelsRes && labelsRes.ok) {
-            state.actionLabels = await labelsRes.json();
           }
           state.flatEvents = flattenPayload(state.payload);
           buildSegments(state.flatEvents);
@@ -2334,36 +3454,6 @@
           el.emptyState.textContent = '加载回放数据失败: ' + (err && err.message ? err.message : String(err));
         }
       }
-
-      window.addEventListener('message', (event) => {
-        const msg = event && event.data;
-        if (!msg || msg.type !== 'midscene-jump-step' || !state.flatEvents.length) return;
-        const targetTitle = String(msg.stepTitle || '').trim().toLowerCase();
-        const targetAction = String(msg.stepAction || '').trim().toLowerCase();
-        let foundIdx = -1;
-        if (targetTitle) {
-          foundIdx = state.flatEvents.findIndex((x) => {
-            const st = String(x.step?.title || '').toLowerCase();
-            const et = String(x.event?.title || '').toLowerCase();
-            return st.includes(targetTitle) || targetTitle.includes(st) || et.includes(targetTitle);
-          });
-        }
-        if (foundIdx < 0 && targetAction) {
-          foundIdx = state.flatEvents.findIndex((x) => {
-            const at = String(x.event?.actionType || '').toLowerCase();
-            const st = String(x.step?.title || '').toLowerCase();
-            return at === targetAction || st.includes(targetAction);
-          });
-        }
-        if (foundIdx < 0 && typeof msg.stepIndex === 'number' && state.payload?.steps?.[msg.stepIndex]) {
-          const targetStepId = state.payload.steps[msg.stepIndex].id;
-          foundIdx = state.flatEvents.findIndex((x) => x.step?.id === targetStepId);
-        }
-        if (foundIdx >= 0) {
-          stopPlayback();
-          jumpToStep(foundIdx);
-        }
-      });
 
       boot();
     })();

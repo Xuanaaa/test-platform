@@ -289,55 +289,67 @@
     }
     .active-mod-pill.hidden { display: none; }
 
-    /* Allure 2 Hierarchical Tree List */
+    /* Clean Unified 3-Level Directory Tree */
     .tree-scroll {
       flex: 1;
       min-height: 0;
       overflow-y: auto;
-      padding: 10px 12px 18px;
+      padding: 8px 10px 20px;
     }
     .tree-module {
-      margin-bottom: 8px;
-      border: 1px solid var(--th-border);
-      border-radius: 10px;
-      background: var(--th-surface);
-      overflow: hidden;
+      margin-bottom: 4px;
     }
     .tree-module-hd {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 8px 12px;
-      background: #f8fafc;
+      padding: 7px 10px;
+      border-radius: 7px;
+      background: transparent;
       cursor: pointer;
       user-select: none;
-      border-bottom: 1px solid var(--th-border-soft);
       transition: background 0.12s ease;
     }
     .tree-module-hd:hover { background: #f1f5f9; }
-    .tree-module.collapsed .tree-module-hd { border-bottom: 0; }
+    .tree-module-hd.has-fail { background: #fff7f7; }
+    .tree-module-hd.has-fail:hover { background: #fef2f2; }
     .tree-module.collapsed .tree-module-bd { display: none; }
+
     .tree-hd-left {
       display: flex;
       align-items: center;
       gap: 7px;
       min-width: 0;
+      flex: 1;
     }
     .tree-caret {
-      font-size: 9px;
-      color: var(--th-text-muted);
+      font-size: 10px;
+      color: #64748b;
       transition: transform 0.14s ease;
-      display: inline-block;
-      width: 12px;
-      text-align: center;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 14px;
+      height: 14px;
       flex-shrink: 0;
     }
     .tree-module.collapsed .tree-module-hd .tree-caret,
     .tree-suite.collapsed .tree-suite-hd .tree-caret { transform: rotate(-90deg); }
-    .folder-icon { font-size: 13px; flex-shrink: 0; }
+
+    .node-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      flex-shrink: 0;
+    }
+    .node-dot.pass { background: #22c55e; }
+    .node-dot.fail { background: #ef4444; box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.16); }
+    .node-dot.warn { background: #f59e0b; box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.16); }
+    .node-dot.neutral { background: #94a3b8; }
+
     .tree-mod-name {
-      font-size: 12.5px;
+      font-size: 13.5px;
       font-weight: 700;
       color: var(--th-text);
       white-space: nowrap;
@@ -345,7 +357,7 @@
       text-overflow: ellipsis;
     }
     .tree-count {
-      font-size: 11px;
+      font-size: 11.5px;
       font-family: var(--th-mono);
       color: var(--th-text-muted);
       flex-shrink: 0;
@@ -353,64 +365,72 @@
     .mini-pills {
       display: flex;
       align-items: center;
-      gap: 4px;
+      gap: 5px;
       flex-shrink: 0;
     }
     .mini-pill {
-      padding: 1px 6px;
+      padding: 1px 7px;
       border-radius: 999px;
-      font-size: 10.5px;
-      font-weight: 700;
+      font-size: 11px;
+      font-weight: 600;
       font-family: var(--th-mono);
+      white-space: nowrap;
     }
-    .mini-pill.pass { background: var(--th-success-soft); color: var(--th-success-text); }
+    .mini-pill.pass { background: #f1f5f9; color: #475569; }
     .mini-pill.fail { background: var(--th-danger-soft); color: var(--th-danger-text); }
     .mini-pill.warn { background: var(--th-warning-soft); color: var(--th-warning-text); }
 
-    /* Level 2: Suite / File branch with Allure 2 connector lines */
-    .tree-suite {
-      padding: 4px 0 2px;
+    /* Level 2: Clean Suite / File Branch aligned on unified tree guide */
+    .tree-module-bd {
+      position: relative;
+      margin-left: 16px;
+      padding-left: 10px;
+      border-left: 1px solid #e2e8f0;
     }
-    .tree-suite + .tree-suite {
-      border-top: 1px dashed var(--th-border-soft);
+    .tree-suite {
+      margin: 2px 0;
     }
     .tree-suite-hd {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 5px 12px 5px 22px;
+      padding: 6px 10px 6px 6px;
+      border-radius: 7px;
       cursor: pointer;
       user-select: none;
-      color: var(--th-text-secondary);
-      font-size: 12px;
       transition: background 0.12s ease;
     }
     .tree-suite-hd:hover { background: #f8fafc; }
+    .tree-suite-hd.has-fail { background: #fff8f8; }
+    .tree-suite-hd.has-fail:hover { background: #fef2f2; }
     .tree-suite.collapsed .tree-cases { display: none; }
     .suite-name {
-      font-family: var(--th-mono);
-      font-size: 11.5px;
+      font-size: 13px;
       font-weight: 600;
-      color: #475569;
+      color: #1e293b;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    .suite-file-hint {
+      font-family: var(--th-mono);
+      font-size: 11px;
+      font-weight: 400;
+      color: #94a3b8;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 140px;
+      flex-shrink: 1;
+    }
 
-    /* Level 3: Case Leaf Rows */
+    /* Level 3: Case Leaf Rows aligned consistently under Level 2 */
     .tree-cases {
       position: relative;
-      padding: 2px 8px 6px 28px;
-    }
-    .tree-cases::before {
-      content: "";
-      position: absolute;
-      left: 27px;
-      top: 0;
-      bottom: 10px;
-      width: 1px;
-      background: #e2e8f0;
+      margin-left: 12px;
+      padding: 2px 0 4px 10px;
+      border-left: 1px solid #e2e8f0;
     }
     .case-leaf {
       position: relative;
@@ -418,7 +438,7 @@
       border: 1px solid transparent;
       border-radius: 7px;
       background: transparent;
-      padding: 7px 10px 7px 14px;
+      padding: 6px 10px 6px 8px;
       margin-bottom: 2px;
       display: flex;
       align-items: center;
@@ -427,16 +447,7 @@
       text-align: left;
       cursor: pointer;
       font-family: inherit;
-      transition: all 0.12s ease;
-    }
-    .case-leaf::before {
-      content: "";
-      position: absolute;
-      left: -1px;
-      top: 50%;
-      width: 10px;
-      height: 1px;
-      background: #e2e8f0;
+      transition: background 0.12s ease, border-color 0.12s ease;
     }
     .case-leaf:hover {
       background: #f8fafc;
@@ -485,8 +496,8 @@
 
     .leaf-text { min-width: 0; flex: 1; }
     .leaf-title {
-      font-size: 12.5px;
-      font-weight: 600;
+      font-size: 13px;
+      font-weight: 500;
       color: var(--th-text);
       white-space: nowrap;
       overflow: hidden;
@@ -521,8 +532,12 @@
     .tag.warn { background: var(--th-warning-soft); color: var(--th-warning-text); }
     .tag.new-fail { background: #ef4444; color: #ffffff; }
     .tag.fixed { background: #16a34a; color: #ffffff; }
-    .tag.pw { background: #e0f2fe; color: var(--th-pw); }
-    .tag.yaml { background: #ede9fe; color: var(--th-ai); }
+    .leaf-engine {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--th-text-muted);
+      white-space: nowrap;
+    }
     .leaf-dur {
       font-family: var(--th-mono);
       font-size: 11px;
@@ -1682,7 +1697,41 @@
           return;
         }
 
-        // Build Allure 2 two-level hierarchy: Module -> Suite/File -> Cases
+        function resolveSuiteDisplayInfo(suiteRaw, items) {
+          const cleanPath = String(suiteRaw || '').replace(/\\/g, '/').trim();
+          const baseName = cleanPath.split('/').pop() || cleanPath || '默认用例集';
+          const looksLikePath = /[\/\\]|\.(?:ya?ml|spec\.[jt]sx?|test\.[jt]sx?|[jt]sx?)$/i.test(cleanPath);
+          const explicitTitle = items.map((i) => i.suiteTitle).find((t) => t && String(t).trim());
+          if (explicitTitle) {
+            return { title: String(explicitTitle).trim(), fileHint: looksLikePath ? baseName : '', fullPath: cleanPath };
+          }
+          const features = Array.from(new Set(items.map((i) => (i.feature || '').trim()).filter((f) => f && f !== 'default')));
+          if (features.length === 1) {
+            return { title: features[0], fileHint: looksLikePath ? baseName : '', fullPath: cleanPath };
+          }
+          if (cleanPath && !looksLikePath) {
+            return { title: cleanPath, fileHint: '', fullPath: cleanPath };
+          }
+          const prefixes = items
+            .map((i) => String(i.name || '').trim())
+            .filter(Boolean)
+            .map((n) => {
+              const parts = n.split(/\s*[-—:：|]\s*/);
+              return parts.length >= 2 && parts[0].length >= 2 && parts[0].length <= 24 ? parts[0].trim() : n;
+            });
+          const uniquePrefixes = Array.from(new Set(prefixes));
+          if (uniquePrefixes.length === 1 && uniquePrefixes[0].length <= 28) {
+            return { title: uniquePrefixes[0], fileHint: baseName, fullPath: cleanPath };
+          }
+          if (items.length === 1 && items[0].name) {
+            const single = String(items[0].name).trim();
+            return { title: single.length > 26 ? single.slice(0, 26) + '…' : single, fileHint: baseName, fullPath: cleanPath };
+          }
+          const stem = baseName.replace(/\.(?:spec|test)\.[jt]sx?$|\.ya?ml$/i, '');
+          return { title: stem || baseName, fileHint: stem !== baseName ? baseName : '', fullPath: cleanPath };
+        }
+
+        // Build clean 3-level hierarchy: Module -> Suite/File -> Cases
         const modMap = new Map();
         for (const e of filtered) {
           const mod = e.module || 'default';
@@ -1693,30 +1742,37 @@
           suiteMap.get(suite).push(e);
         }
 
+        const sortedMods = Array.from(modMap.entries()).sort((a, b) => {
+          const aFail = Array.from(a[1].values()).flat().filter((i) => isFailStatus(i.status)).length;
+          const bFail = Array.from(b[1].values()).flat().filter((i) => isFailStatus(i.status)).length;
+          return bFail - aFail;
+        });
+
         el.treeContainer.innerHTML = '';
-        for (const [mod, suiteMap] of modMap) {
+        for (const [mod, suiteMap] of sortedMods) {
           const allModItems = Array.from(suiteMap.values()).flat();
           const modKey = `mod:${mod}`;
           const mPass = allModItems.filter((i) => i.status === 'passed').length;
           const mFail = allModItems.filter((i) => isFailStatus(i.status)).length;
-          const mWarn = allModItems.filter((i) => i.changedCount > 0).length;
+          const mWarn = allModItems.filter((i) => i.changedCount > 0 || (i.hasWarning && !isFailStatus(i.status))).length;
+          const mDotClass = mFail > 0 ? 'fail' : mWarn > 0 ? 'warn' : mPass > 0 ? 'pass' : 'neutral';
 
           const modEl = document.createElement('div');
           modEl.className = 'tree-module' + (state.collapsedNodes.has(modKey) ? ' collapsed' : '');
 
           const modHd = document.createElement('div');
-          modHd.className = 'tree-module-hd';
+          modHd.className = 'tree-module-hd' + (mFail > 0 ? ' has-fail' : '');
           modHd.innerHTML =
             `<div class="tree-hd-left">` +
-            `<span class="tree-caret">▼</span>` +
-            `<span class="folder-icon">📁</span>` +
-            `<span class="tree-mod-name">${esc(mod)}</span>` +
-            `<span class="tree-count">(${allModItems.length})</span>` +
+            `<span class="tree-caret">▾</span>` +
+            `<span class="node-dot ${mDotClass}"></span>` +
+            `<span class="tree-mod-name" title="${esc(mod)}">${esc(mod)}</span>` +
+            `<span class="tree-count">${allModItems.length}</span>` +
             `</div>` +
             `<div class="mini-pills">` +
             (mFail ? `<span class="mini-pill fail">${mFail} 失败</span>` : '') +
-            (mWarn ? `<span class="mini-pill warn">${mWarn} 变更</span>` : '') +
-            `<span class="mini-pill pass">${mPass} 通过</span>` +
+            (mWarn ? `<span class="mini-pill warn">${mWarn} 告警</span>` : '') +
+            `<span class="mini-pill pass">${mPass}/${allModItems.length}</span>` +
             `</div>`;
           modHd.addEventListener('click', () => {
             if (state.collapsedNodes.has(modKey)) state.collapsedNodes.delete(modKey);
@@ -1728,18 +1784,37 @@
           const modBd = document.createElement('div');
           modBd.className = 'tree-module-bd';
 
-          for (const [suite, items] of suiteMap) {
+          const sortedSuites = Array.from(suiteMap.entries()).sort((a, b) => {
+            const aFail = a[1].filter((i) => isFailStatus(i.status)).length;
+            const bFail = b[1].filter((i) => isFailStatus(i.status)).length;
+            return bFail - aFail;
+          });
+
+          for (const [suite, items] of sortedSuites) {
             const suiteKey = `suite:${mod}/${suite}`;
+            const sPass = items.filter((i) => i.status === 'passed').length;
+            const sFail = items.filter((i) => isFailStatus(i.status)).length;
+            const sWarn = items.filter((i) => i.changedCount > 0 || (i.hasWarning && !isFailStatus(i.status))).length;
+            const sDotClass = sFail > 0 ? 'fail' : sWarn > 0 ? 'warn' : sPass > 0 ? 'pass' : 'neutral';
+            const info = resolveSuiteDisplayInfo(suite, items);
+
             const suiteEl = document.createElement('div');
             suiteEl.className = 'tree-suite' + (state.collapsedNodes.has(suiteKey) ? ' collapsed' : '');
 
             const suiteHd = document.createElement('div');
-            suiteHd.className = 'tree-suite-hd';
+            suiteHd.className = 'tree-suite-hd' + (sFail > 0 ? ' has-fail' : '');
+            suiteHd.title = info.fullPath && info.fullPath !== info.title ? `${info.title} (${info.fullPath})` : info.title;
             suiteHd.innerHTML =
               `<div class="tree-hd-left">` +
-              `<span class="tree-caret">▼</span>` +
-              `<span class="suite-name" title="${esc(suite)}">${esc(suite)}</span>` +
-              `<span class="tree-count">${items.length}</span>` +
+              `<span class="tree-caret">▾</span>` +
+              `<span class="node-dot ${sDotClass}"></span>` +
+              `<span class="suite-name">${esc(info.title)}</span>` +
+              (info.fileHint ? `<span class="suite-file-hint">${esc(info.fileHint)}</span>` : '') +
+              `</div>` +
+              `<div class="mini-pills">` +
+              (sFail ? `<span class="mini-pill fail">${sFail} 失败</span>` : '') +
+              (sWarn ? `<span class="mini-pill warn">${sWarn} 告警</span>` : '') +
+              `<span class="mini-pill pass">${sPass}/${items.length}</span>` +
               `</div>`;
             suiteHd.addEventListener('click', () => {
               if (state.collapsedNodes.has(suiteKey)) state.collapsedNodes.delete(suiteKey);
@@ -1751,7 +1826,9 @@
             const casesWrap = document.createElement('div');
             casesWrap.className = 'tree-cases';
 
-            for (const entry of items) {
+            const sortedItems = [...items].sort((a, b) => Number(isFailStatus(b.status)) - Number(isFailStatus(a.status)));
+
+            for (const entry of sortedItems) {
               const fail = isFailStatus(entry.status);
               const isRunning = entry.status === 'running';
               const isPending = entry.status === 'pending';
@@ -1769,7 +1846,6 @@
                 (changed ? ' is-changed' : '');
 
               const glyph = fail ? '✕' : isRunning ? '◌' : isPending ? '◷' : entry.status === 'passed' ? '✓' : '−';
-              const engCls = entry.engine === 'midscene-yaml' ? 'yaml' : 'pw';
               const engLbl = entry.engine === 'midscene-yaml' ? 'YAML' : 'PW';
 
               btn.innerHTML =
@@ -1796,7 +1872,8 @@
                         : '') +
                 (trans === 'fixed' ? '<span class="tag fixed">已修复</span>' : '') +
                 (changed ? '<span class="tag warn">变更</span>' : '') +
-                `<span class="tag ${engCls}">${engLbl}</span>` +
+                (entry.hasWarning && !fail ? '<span class="tag warn">告警</span>' : '') +
+                `<span class="leaf-engine">${engLbl}</span>` +
                 `<span class="leaf-dur">${isRunning || isPending ? '-' : fmtMs(entry.durationMs)}</span>` +
                 `</div>`;
 

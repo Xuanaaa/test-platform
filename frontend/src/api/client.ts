@@ -61,24 +61,6 @@ export const api = {
   deleteUiRepo: (repoId: string) =>
     http.delete(`/ui-repos/${repoId}`).then((r) => r.data),
 
-  // Project Env Vars
-  listProjectEnvVars: (projectId: string, envName?: string) =>
-    http
-      .get<any[]>(`/projects/${projectId}/env-vars`, { params: { env_name: envName } })
-      .then((r) => r.data),
-  saveProjectEnvVar: (
-    projectId: string,
-    data: {
-      env_name: string
-      var_key: string
-      var_value: string
-      is_secret: boolean
-      description?: string
-    },
-  ) => http.post(`/projects/${projectId}/env-vars`, data).then((r) => r.data),
-  deleteProjectEnvVar: (projectId: string, varId: string) =>
-    http.delete(`/projects/${projectId}/env-vars/${varId}`).then((r) => r.data),
-
   // Unified Process Wide Table & Hardcoded Dashboard
   getProcessDashboard: (projectId?: string, days = 7) =>
     http

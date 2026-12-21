@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 import uuid
 
@@ -25,7 +25,7 @@ def new_id() -> str:
 
 
 def utcnow() -> datetime:
-    return datetime.utcnow()
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 # Cross-dialect long text: LONGTEXT on MySQL, TEXT on SQLite (for unit tests)
@@ -189,22 +189,6 @@ class UiAutoRepo(Base):
     gitlab_project_id: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     sdk_version: Mapped[str] = mapped_column(String(32), default="1.0.0", nullable=False)
     lint_status: Mapped[str] = mapped_column(String(16), default="PASS", nullable=False)
-
-
-class ProjectEnvVar(Base):
-    """当前项目空间下的环境变量配置（按环境隔离，支持密钥脱敏展示）。"""
-
-    __tablename__ = "tp_project_env_var"
-    __table_args__ = (Index("idx_proj_env_lookup", "project_id", "env_name", "var_key"),)
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
-    project_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True)
-    env_name: Mapped[str] = mapped_column(String(32), default="staging", nullable=False)
-    var_key: Mapped[str] = mapped_column(String(128), nullable=False)
-    var_value: Mapped[str] = mapped_column(Text, default="", nullable=False)
-    is_secret: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    description: Mapped[str] = mapped_column(String(300), default="", nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
 
 
 class ProcessRecord(Base):
@@ -374,3 +358,72 @@ class MetricAggregate(Base):
     dimensions: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     metric_value: Mapped[Decimal] = mapped_column(Numeric(16, 4), default=Decimal("0"), nullable=False)
     computed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+
+
+class ConfigVariable(Base):
+    __tablename__ = "tp_config_variable"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True
+    )  # NULL = global
+    var_key: Mapped[str] = mapped_column(String(128))
+    encrypted_value: Mapped[str | None] = mapped_column(LongText)
+    visibility: Mapped[str] = mapped_column(String(20))
+    variable_type: Mapped[str] = mapped_column(String(8))
+    protected: Mapped[bool] = mapped_column(Boolean)
+    expand: Mapped[bool] = mapped_column(Boolean)
+    required: Mapped[bool] = mapped_column(Boolean)
+    description: Mapped[str] = mapped_column(String(300))
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+    targets: Mapped[list["ConfigTarget"]] = relationship(
+        cascade="all, delete-orphan", lazy="selectin"
+    )
+    __mapper_args__ = {"version_id_col": revision}
+
+
+class ConfigTarget(Base):
+    """One slot per target prevents overlapping shared definitions, including concurrent writes."""
+    __tablename__ = "tp_config_target"
+
+    # Includes the non-null owner (* or project ID) so MySQL enforces global uniqueness too.
+    slot: Mapped[str] = mapped_column(String(161).with_variant(
+        String(161, collation="utf8mb4_bin"), "mysql"
+    ), primary_key=True)
+    env_name: Mapped[str] = mapped_column(String(64).with_variant(
+        String(64, collation="utf8mb4_bin"), "mysql"
+    ), primary_key=True)
+    variable_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("tp_config_variable.id", ondelete="CASCADE"), index=True
+    )
+
+
+class ConfigToken(Base):
+    __tablename__ = "tp_config_token"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True
+    )
+    digest: Mapped[str] = mapped_column(String(64), unique=True)
+    name: Mapped[str] = mapped_column(String(80))
+    purpose: Mapped[str] = mapped_column(String(12))
+    env_name: Mapped[str] = mapped_column(String(64))
+    protected: Mapped[bool] = mapped_column(Boolean)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class ConfigGitlab(Base):
+    """Explicit trust binding, independent of the public UI repository metadata."""
+    __tablename__ = "tp_config_gitlab"
+
+    gitlab_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    env_name: Mapped[str] = mapped_column(String(64).with_variant(
+        String(64, collation="utf8mb4_bin"), "mysql"
+    ), primary_key=True)
+    project_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True
+    )
+    protected_only: Mapped[bool] = mapped_column(Boolean, default=True)

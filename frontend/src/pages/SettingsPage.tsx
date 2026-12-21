@@ -7,9 +7,7 @@ import {
   message,
   Modal,
   Popconfirm,
-  Select,
   Space,
-  Switch,
   Table,
   Tabs,
   Tag,
@@ -17,55 +15,36 @@ import {
 } from 'antd'
 import {
   BranchesOutlined,
-  EyeInvisibleOutlined,
-  EyeOutlined,
   KeyOutlined,
   PlusOutlined,
 } from '@ant-design/icons'
 import { api } from '../api/client'
 import type { Project, UiAutoRepo } from '../types'
 
+const VariablePanel = React.lazy(() =>
+  import('../components/VariablePanel').then(({ VariablePanel }) => ({ default: VariablePanel })),
+)
+
 interface Props {
   project?: Project
   onProjectCreated: (newProjectId: string) => void
 }
 
-interface EnvVarItem {
-  id: string
-  project_id: string
-  env_name: string
-  var_key: string
-  var_value: string
-  is_secret: boolean
-  description: string
-  updated_at: string
-}
-
 export const SettingsPage: React.FC<Props> = ({ project, onProjectCreated }) => {
   const [repos, setRepos] = useState<UiAutoRepo[]>([])
-  const [envVars, setEnvVars] = useState<EnvVarItem[]>([])
-  const [envFilter, setEnvFilter] = useState<string | undefined>()
-  const [revealed, setRevealed] = useState<Record<string, boolean>>({})
   const [repoModal, setRepoModal] = useState(false)
-  const [envModal, setEnvModal] = useState(false)
   const [projModal, setProjModal] = useState(false)
   const [repoForm] = Form.useForm()
-  const [envForm] = Form.useForm()
   const [projForm] = Form.useForm()
 
   const load = async () => {
     if (!project?.id) return
-    const [r, e] = await Promise.all([
-      api.listUiRepos(project.id),
-      api.listProjectEnvVars(project.id, envFilter),
-    ])
-    setRepos(r)
-    setEnvVars(e)
+    setRepos(await api.listUiRepos(project.id))
   }
 
   useEffect(() => {
     load()
-  }, [project?.id, envFilter])
+  }, [project?.id])
 
   return (
     <div>
@@ -80,6 +59,11 @@ export const SettingsPage: React.FC<Props> = ({ project, onProjectCreated }) => 
             当前项目空间：{project?.name || '-'}
           </Typography.Text>
           {project && <Tag color="blue">{project.project_key}</Tag>}
+          {project && (
+            <Typography.Text type="secondary" copyable={{ text: project.id }} title={project.id}>
+              ID {project.id.slice(0, 8)}…
+            </Typography.Text>
+          )}
           {project?.description && (
             <Typography.Text type="secondary" style={{ fontSize: 13 }}>
               {project.description}
@@ -92,7 +76,7 @@ export const SettingsPage: React.FC<Props> = ({ project, onProjectCreated }) => 
       </Card>
 
       <Card>
-        <Tabs
+        <Tabs destroyOnHidden
           items={[
             {
               key: 'repos',
@@ -160,99 +144,14 @@ export const SettingsPage: React.FC<Props> = ({ project, onProjectCreated }) => 
               key: 'env',
               label: (
                 <span>
-                  <KeyOutlined /> 环境变量配置（{envVars.length}）
+                  <KeyOutlined /> 环境变量
                 </span>
               ),
-              children: (
-                <>
-                  <div style={{ marginBottom: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Space>
-                      <Select
-                        allowClear
-                        placeholder="按环境筛选"
-                        style={{ width: 150 }}
-                        value={envFilter}
-                        onChange={setEnvFilter}
-                        options={[
-                          { value: 'staging', label: 'staging' },
-                          { value: 'pre-prod', label: 'pre-prod' },
-                          { value: 'prod', label: 'prod' },
-                          { value: 'default', label: 'default' },
-                        ]}
-                      />
-                      <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                        供当前项目 UI 自动化执行与 CI Runner 注入使用，敏感字段支持脱敏展示
-                      </Typography.Text>
-                    </Space>
-                    <Button
-                      type="primary"
-                      icon={<PlusOutlined />}
-                      disabled={!project}
-                      onClick={() => {
-                        envForm.resetFields()
-                        setEnvModal(true)
-                      }}
-                    >
-                      新增环境变量
-                    </Button>
-                  </div>
-                  <Table<EnvVarItem>
-                    rowKey="id"
-                    size="small"
-                    pagination={false}
-                    dataSource={envVars}
-                    columns={[
-                      { title: '环境', dataIndex: 'env_name', width: 110, render: (v) => <Tag color="blue">{v}</Tag> },
-                      { title: '变量名 (Key)', dataIndex: 'var_key', render: (v) => <code>{v}</code> },
-                      {
-                        title: '变量值 (Value)',
-                        render: (_, r) => {
-                          const hidden = r.is_secret && !revealed[r.id]
-                          return (
-                            <Space size={6}>
-                              <code>{hidden ? '••••••••••••' : r.var_value}</code>
-                              {r.is_secret && (
-                                <Button
-                                  type="text"
-                                  size="small"
-                                  icon={hidden ? <EyeOutlined /> : <EyeInvisibleOutlined />}
-                                  onClick={() =>
-                                    setRevealed((p) => ({ ...p, [r.id]: !p[r.id] }))
-                                  }
-                                />
-                              )}
-                            </Space>
-                          )
-                        },
-                      },
-                      {
-                        title: '类型',
-                        width: 90,
-                        dataIndex: 'is_secret',
-                        render: (v) => <Tag color={v ? 'orange' : 'default'}>{v ? '密钥' : '普通'}</Tag>,
-                      },
-                      { title: '说明', dataIndex: 'description' },
-                      {
-                        title: '操作',
-                        width: 90,
-                        render: (_, r) => (
-                          <Popconfirm
-                            title={`确认删除变量 ${r.var_key}？`}
-                            onConfirm={async () => {
-                              if (!project) return
-                              await api.deleteProjectEnvVar(project.id, r.id)
-                              message.success('已删除环境变量')
-                              load()
-                            }}
-                          >
-                            <a style={{ color: '#cf1322' }}>删除</a>
-                          </Popconfirm>
-                        ),
-                      },
-                    ]}
-                  />
-                </>
-              ),
+              children: project ? (
+                <React.Suspense fallback="加载配置中心…">
+                  <VariablePanel key={project.id} project={project} />
+                </React.Suspense>
+              ) : '请先创建项目空间',
             },
           ]}
         />
@@ -284,46 +183,6 @@ export const SettingsPage: React.FC<Props> = ({ project, onProjectCreated }) => 
           </Form.Item>
           <Form.Item name="gitlab_project_id" label="GitLab Project ID（可选）">
             <Input placeholder="如 1025" />
-          </Form.Item>
-        </Form>
-      </Modal>
-
-      {/* Add Env Var Modal */}
-      <Modal
-        open={envModal}
-        title="新增 / 更新环境变量"
-        onCancel={() => setEnvModal(false)}
-        onOk={async () => {
-          if (!project) return
-          const vals = await envForm.validateFields()
-          await api.saveProjectEnvVar(project.id, vals)
-          message.success('环境变量已保存')
-          setEnvModal(false)
-          load()
-        }}
-      >
-        <Form form={envForm} layout="vertical" initialValues={{ env_name: 'staging', is_secret: false }}>
-          <Form.Item name="env_name" label="所属环境" rules={[{ required: true }]}>
-            <Select
-              options={[
-                { value: 'staging', label: 'staging' },
-                { value: 'pre-prod', label: 'pre-prod' },
-                { value: 'prod', label: 'prod' },
-                { value: 'default', label: 'default' },
-              ]}
-            />
-          </Form.Item>
-          <Form.Item name="var_key" label="变量名 (Key)" rules={[{ required: true }]}>
-            <Input placeholder="如 BASE_URL 或 E2E_TEST_PASSWORD" />
-          </Form.Item>
-          <Form.Item name="var_value" label="变量值 (Value)" rules={[{ required: true }]}>
-            <Input.TextArea rows={2} placeholder="如 https://staging.company.com" />
-          </Form.Item>
-          <Form.Item name="is_secret" label="敏感密钥（界面脱敏显示）" valuePropName="checked">
-            <Switch />
-          </Form.Item>
-          <Form.Item name="description" label="用途说明">
-            <Input placeholder="如 预发环境被测站点地址" />
           </Form.Item>
         </Form>
       </Modal>

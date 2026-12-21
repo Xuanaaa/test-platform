@@ -1,0 +1,18 @@
+# 复制到产品项目后替换平台地址和执行命令。镜像中需有 tp、项目和 .test-platform.json。
+# 作业环境名要和 TestHub 中授权的 GitLab 环境完全一致。
+test_with_platform:
+  image:
+    name: registry.example.com/team/shop-api:test
+    entrypoint: [""]
+  variables:
+    TP_URL: https://testhub.example.com
+  id_tokens:
+    TP_TOKEN:
+      aud: test-platform
+  environment:
+    name: staging
+    action: verify
+  rules:
+    - if: '$CI_COMMIT_REF_PROTECTED == "true"'
+  script:
+    - tp run -- python -m pytest

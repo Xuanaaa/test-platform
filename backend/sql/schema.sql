@@ -336,3 +336,53 @@ CREATE TABLE IF NOT EXISTS `tp_process_record` (
   KEY `idx_proc_status` (`status`),
   CONSTRAINT `fk_proc_project` FOREIGN KEY (`project_id`) REFERENCES `tp_project` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 配置中心。project_id 为空表示全平台，密文为空表示待补充的必填项。
+CREATE TABLE IF NOT EXISTS `tp_config_variable` (
+  `id` VARCHAR(32) NOT NULL PRIMARY KEY,
+  `project_id` VARCHAR(32) NULL,
+  `var_key` VARCHAR(128) NOT NULL,
+  `encrypted_value` LONGTEXT NULL,
+  `visibility` VARCHAR(20) NOT NULL,
+  `variable_type` VARCHAR(8) NOT NULL,
+  `protected` TINYINT(1) NOT NULL,
+  `expand` TINYINT(1) NOT NULL,
+  `required` TINYINT(1) NOT NULL,
+  `description` VARCHAR(300) NOT NULL,
+  `revision` INT NOT NULL,
+  `updated_at` DATETIME NOT NULL,
+  KEY `ix_tp_config_variable_project_id` (`project_id`),
+  FOREIGN KEY (`project_id`) REFERENCES `tp_project` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `tp_config_target` (
+  `slot` VARCHAR(161) COLLATE utf8mb4_bin NOT NULL,
+  `env_name` VARCHAR(64) COLLATE utf8mb4_bin NOT NULL,
+  `variable_id` VARCHAR(32) NOT NULL,
+  PRIMARY KEY (`slot`, `env_name`),
+  KEY `ix_tp_config_target_variable_id` (`variable_id`),
+  FOREIGN KEY (`variable_id`) REFERENCES `tp_config_variable` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `tp_config_token` (
+  `id` VARCHAR(32) NOT NULL PRIMARY KEY,
+  `project_id` VARCHAR(32) NOT NULL,
+  `digest` VARCHAR(64) NOT NULL UNIQUE,
+  `name` VARCHAR(80) NOT NULL,
+  `purpose` VARCHAR(12) NOT NULL,
+  `env_name` VARCHAR(64) NOT NULL,
+  `protected` TINYINT(1) NOT NULL,
+  `expires_at` DATETIME NOT NULL,
+  KEY `ix_tp_config_token_project_id` (`project_id`),
+  FOREIGN KEY (`project_id`) REFERENCES `tp_project` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `tp_config_gitlab` (
+  `gitlab_id` VARCHAR(32) NOT NULL,
+  `env_name` VARCHAR(64) COLLATE utf8mb4_bin NOT NULL,
+  `project_id` VARCHAR(32) NOT NULL,
+  `protected_only` TINYINT(1) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`gitlab_id`, `env_name`),
+  KEY `ix_tp_config_gitlab_project_id` (`project_id`),
+  FOREIGN KEY (`project_id`) REFERENCES `tp_project` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -1,0 +1,28 @@
+{
+  "project_key": "shop-api",
+  "name": "商城 API",
+  "description": "接入示例，请替换为产品的项目标识和名称",
+  "variables": [
+    {
+      "var_key": "API_BASE_URL",
+      "environments": ["staging"],
+      "visibility": "visible",
+      "required": true,
+      "description": "测试环境服务地址"
+    },
+    {
+      "var_key": "E2E_PASSWORD",
+      "environments": ["staging"],
+      "visibility": "masked_and_hidden",
+      "protected": true,
+      "required": true,
+      "description": "测试账号密码，由项目负责人轮换"
+    },
+    {
+      "var_key": "LOG_LEVEL",
+      "environments": ["dev", "staging"],
+      "visibility": "visible",
+      "value": "info"
+    }
+  ]
+}

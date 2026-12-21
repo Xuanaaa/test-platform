@@ -8,86 +8,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import ProcessRecord, Project, ProjectEnvVar, UiAutoRepo
+from app.models import ProcessRecord, Project, UiAutoRepo
 from app.services.cost_perf_engine import compute_cost_perf_usage
 
 router = APIRouter(prefix="/api/v1", tags=["Project Config & UI Quality Metrics"])
-
-
-# ---------- Project Env Vars ----------
-class EnvVarIn(BaseModel):
-    env_name: str = Field(default="staging", max_length=32)
-    var_key: str = Field(..., min_length=1, max_length=128)
-    var_value: str = ""
-    is_secret: bool = False
-    description: str = ""
-
-
-class EnvVarOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: str
-    project_id: str
-    env_name: str
-    var_key: str
-    var_value: str
-    is_secret: bool
-    description: str
-    updated_at: datetime
-
-
-@router.get("/projects/{project_id}/env-vars", response_model=list[EnvVarOut])
-def list_project_env_vars(
-    project_id: str, env_name: str | None = None, db: Session = Depends(get_db)
-):
-    q = select(ProjectEnvVar).where(ProjectEnvVar.project_id == project_id)
-    if env_name:
-        q = q.where(ProjectEnvVar.env_name == env_name)
-    return db.scalars(
-        q.order_by(ProjectEnvVar.env_name.asc(), ProjectEnvVar.var_key.asc())
-    ).all()
-
-
-@router.post("/projects/{project_id}/env-vars", response_model=EnvVarOut)
-def create_project_env_var(
-    project_id: str, payload: EnvVarIn, db: Session = Depends(get_db)
-):
-    if not db.get(Project, project_id):
-        raise HTTPException(status_code=404, detail="项目不存在")
-    existing = db.scalar(
-        select(ProjectEnvVar).where(
-            ProjectEnvVar.project_id == project_id,
-            ProjectEnvVar.env_name == payload.env_name,
-            ProjectEnvVar.var_key == payload.var_key,
-        )
-    )
-    if existing:
-        existing.var_value = payload.var_value
-        existing.is_secret = payload.is_secret
-        existing.description = payload.description
-        db.commit()
-        db.refresh(existing)
-        return existing
-    item = ProjectEnvVar(project_id=project_id, **payload.model_dump())
-    db.add(item)
-    db.commit()
-    db.refresh(item)
-    return item
-
-
-@router.delete("/projects/{project_id}/env-vars/{var_id}")
-def delete_project_env_var(
-    project_id: str, var_id: str, db: Session = Depends(get_db)
-):
-    item = db.scalar(
-        select(ProjectEnvVar).where(
-            ProjectEnvVar.id == var_id, ProjectEnvVar.project_id == project_id
-        )
-    )
-    if not item:
-        raise HTTPException(status_code=404, detail="环境变量不存在")
-    db.delete(item)
-    db.commit()
-    return {"deleted": var_id}
 
 
 @router.delete("/ui-repos/{repo_id}")

@@ -1,16 +1,6 @@
-import os
-import tempfile
+from fastapi.testclient import TestClient
 
-# Use an isolated temporary SQLite file for fast self-contained unit tests
-# (Production runtime uses MySQL 8.0 via DATABASE_URL in .env)
-_tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-os.environ["DATABASE_URL"] = f"sqlite:///{_tmp_db.name}"
-os.environ["AUTO_CREATE_TABLES"] = "true"
-os.environ["AUTO_SEED_DEMO"] = "true"
-
-from fastapi.testclient import TestClient  # noqa: E402
-
-from app.main import app  # noqa: E402
+from app.main import app
 
 
 def test_full_platform_workflow():
@@ -22,7 +12,7 @@ def test_full_platform_workflow():
 
         projects = client.get("/api/v1/projects").json()
         assert any(p["project_key"] == "mall-trade" for p in projects)
-        proj_id = projects[0]["id"]
+        proj_id = next(p["id"] for p in projects if p["project_key"] == "mall-trade")
 
         # 2. Seeded mindmap & evidence
         arts = client.get("/api/v1/artifacts", params={"project_id": proj_id}).json()

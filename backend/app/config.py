@@ -18,6 +18,11 @@ class Settings(BaseSettings):
     auto_seed_demo: bool = True
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
+    config_key_file: Path = Path("./private/config.json")
+    config_allow_local_http: bool = False
+    config_gitlab_issuer: str = ""
+    config_gitlab_audience: str = "test-platform"
+
     @property
     def storage_path(self) -> Path:
         p = Path(self.storage_dir).resolve()

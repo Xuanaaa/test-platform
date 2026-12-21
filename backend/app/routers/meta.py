@@ -37,6 +37,14 @@ def list_projects(db: Session = Depends(get_db)):
     return db.scalars(select(Project).order_by(Project.created_at.desc())).all()
 
 
+@router.get("/projects/by-key/{project_key}", response_model=ProjectOut)
+def project_by_key(project_key: str, db: Session = Depends(get_db)):
+    project = db.scalar(select(Project).where(Project.project_key == project_key))
+    if not project or project.project_key != project_key:
+        raise HTTPException(status_code=404, detail="项目不存在")
+    return project
+
+
 @router.post("/projects", response_model=ProjectOut)
 def create_project(payload: ProjectCreate, db: Session = Depends(get_db)):
     if db.scalar(select(Project).where(Project.project_key == payload.project_key)):

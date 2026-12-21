@@ -1,0 +1,4 @@
+interface:
+  display_name: "TestHub 项目接入"
+  short_description: "接入 test-platform、查询并绑定项目 ID、管理必填变量和环境同步"
+  default_prompt: "使用 $test-platform 获取当前仓库对应的 TestHub 项目 ID。"

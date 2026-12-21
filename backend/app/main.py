@@ -1,12 +1,28 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.config import settings
 from app.database import Base, SessionLocal, engine
-from app.routers import artifacts, execution_plans, ingest, meta, metrics, process_metrics, reports, ui_cases, ui_runs
+from app.routers import (
+    artifacts,
+    configuration,
+    execution_plans,
+    ingest,
+    meta,
+    metrics,
+    process_metrics,
+    reports,
+    ui_cases,
+    ui_runs,
+)
 from app.services.seed import seed_demo_data
 
 
@@ -42,6 +58,28 @@ app.mount(
     name="storage",
 )
 
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    if request.url.path.startswith("/api/v1/config/"):
+        # FastAPI's default errors echo invalid input, potentially a plaintext secret.
+        return JSONResponse({"detail": "仅接受加密请求，请检查请求格式"}, status_code=422)
+    return await request_validation_exception_handler(request, exc)
+
+
+@app.middleware("http")
+async def config_response(request: Request, call_next):
+    if not request.url.path.startswith("/api/v1/config/"):
+        return await call_next(request)
+    try:
+        response = await call_next(request)
+    except (IntegrityError, StaleDataError):
+        response = JSONResponse({"detail": "项目或变量已变更，或同名变量的环境范围重叠"}, status_code=409)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+app.include_router(configuration.router)
 app.include_router(meta.router)
 app.include_router(artifacts.router)
 app.include_router(ui_runs.router)

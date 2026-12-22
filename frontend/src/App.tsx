@@ -11,6 +11,7 @@ import {
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api/client'
 import { DashboardPage } from './pages/DashboardPage'
+import { ExecutionPlanDetailPage } from './pages/ExecutionPlanDetailPage'
 import { ProcessRecordsPage } from './pages/ProcessRecordsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { UiCasesPage } from './pages/UiCasesPage'
@@ -57,7 +58,7 @@ const AppShell: React.FC = () => {
     location.pathname.startsWith('/ui-cases')
   const selectedKey = location.pathname.startsWith('/ui-cases')
     ? '/ui-cases'
-    : location.pathname.startsWith('/ui-runs')
+    : location.pathname.startsWith('/ui-runs') || location.pathname.startsWith('/execution-plans')
       ? '/ui-runs'
       : location.pathname
 
@@ -200,6 +201,16 @@ const AppShell: React.FC = () => {
                 />
               }
             />
+            <Route
+              path="/execution-plans"
+              element={
+                <UiRunsPage
+                  projectId={projectId}
+                  projectKey={activeProject?.project_key}
+                />
+              }
+            />
+            <Route path="/execution-plans/:planKey" element={<ExecutionPlanDetailPage />} />
             <Route path="/ui-runs/:runKey/report" element={<UiReportDetailPage />} />
             <Route
               path="/dashboard"

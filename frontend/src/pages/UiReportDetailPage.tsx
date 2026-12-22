@@ -61,13 +61,28 @@ export const UiReportDetailPage: React.FC = () => {
           <Button
             size="small"
             icon={<ArrowLeftOutlined />}
-            onClick={() => navigate('/ui-runs')}
+            onClick={() =>
+              run?.plan_key
+                ? navigate(`/execution-plans/${encodeURIComponent(run.plan_key)}`)
+                : navigate('/ui-runs')
+            }
           >
-            返回执行计划
+            {run?.plan_key ? '返回所属执行计划' : '返回执行计划'}
           </Button>
+          {run?.plan_key && (
+            <>
+              <Typography.Text type="secondary">/</Typography.Text>
+              <a
+                style={{ fontSize: 12.5 }}
+                onClick={() => navigate(`/execution-plans/${encodeURIComponent(run.plan_key)}`)}
+              >
+                {run.plan_key}
+              </a>
+            </>
+          )}
           <Typography.Text type="secondary">/</Typography.Text>
           <Typography.Text strong>
-            {run?.summary_json?.reportName || `执行计划 #${runKey}`}
+            {run?.summary_json?.reportName || `执行记录 #${runKey}`}
           </Typography.Text>
           <Tag style={{ margin: 0 }}>{runKey}</Tag>
           {run && (

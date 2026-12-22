@@ -170,10 +170,12 @@ export interface UiExecutionRun {
   project_id: string
   version_id: string | null
   repo_id: string | null
+  plan_id?: string | null
   run_key: string
   pipeline_id: string
   branch: string
   plan_key: string
+  run_scope?: string
   trigger_type: string
   env_name: string
   runner_node: string
@@ -191,6 +193,140 @@ export interface UiExecutionRun {
 
 export interface UiExecutionRunDetail extends UiExecutionRun {
   case_records: UiCaseExecRecord[]
+}
+
+export type PlanBlockCategory =
+  | ''
+  | 'DATA_BLOCKED'
+  | 'BUSINESS_ISSUE'
+  | 'SCRIPT_ISSUE'
+  | 'OTHER_FAILED'
+
+export interface UiExecutionPlanCase {
+  id: string
+  plan_id: string
+  case_key: string
+  case_code: string
+  source_case_ref: string
+  name: string
+  module_name: string
+  suite: string
+  suite_title: string
+  engine_type: string
+  owner_name: string
+  priority: string
+  tags: string[]
+  latest_status: 'NOT_RUN' | 'RUNNING' | 'PASSED' | 'FAILED' | 'BLOCKED' | 'SKIPPED' | string
+  block_category: PlanBlockCategory
+  impact_level: string
+  failure_category: string
+  diagnosis_phenomenon: string
+  diagnosis_summary: string
+  diagnosis_impact: string
+  diagnosis_suggestion: string
+  error_message: string
+  trace_id: string
+  has_warning: boolean
+  warning_message: string
+  latest_run_id: string | null
+  latest_run_key: string
+  latest_duration_ms: number
+  latest_replay_url: string
+  latest_data_file: string
+  latest_executed_at: string | null
+  execution_count: number
+  pass_count: number
+  fail_count: number
+  seq_no: number
+}
+
+export interface UiExecutionPlan {
+  id: string
+  project_id: string
+  version_id: string | null
+  repo_id: string | null
+  plan_key: string
+  name: string
+  description: string
+  source_type: string
+  source_ref: string
+  branch: string
+  env_name: string
+  created_by: string
+  tags: string[]
+  status: 'DRAFT' | 'IN_PROGRESS' | 'RUNNING' | 'BLOCKED' | 'COMPLETED' | string
+  total_cases: number
+  executed_cases: number
+  not_run_count: number
+  running_count: number
+  passed_count: number
+  failed_count: number
+  data_blocked_count: number
+  business_issue_count: number
+  script_issue_count: number
+  other_failed_count: number
+  warning_count: number
+  run_count: number
+  completion_rate: number
+  pass_rate: number
+  latest_run_id: string | null
+  latest_run_key: string
+  latest_run_at: string | null
+  extra_meta: Record<string, any>
+  created_at: string
+  updated_at: string
+}
+
+export interface PlanModuleBreakdown {
+  module: string
+  total: number
+  passed: number
+  data_blocked: number
+  business_issue: number
+  script_issue: number
+  other_failed: number
+  not_run: number
+  running: number
+  pass_rate: number
+}
+
+export interface ExecutionPlanAnalysis {
+  plan_key: string
+  name: string
+  status: string
+  source_type: string
+  source_ref: string
+  totals: {
+    total_cases: number
+    executed_cases: number
+    not_run_count: number
+    running_count: number
+    passed_count: number
+    failed_count: number
+    data_blocked_count: number
+    business_issue_count: number
+    script_issue_count: number
+    other_failed_count: number
+    warning_count: number
+    run_count: number
+    completion_rate: number
+    pass_rate: number
+    executed_pass_rate: number
+  }
+  by_module: PlanModuleBreakdown[]
+  blockers: {
+    data_blocked: Array<Record<string, any>>
+    business_issue: Array<Record<string, any>>
+    script_issue: Array<Record<string, any>>
+    other_failed: Array<Record<string, any>>
+    not_run: Array<Record<string, any>>
+  }
+}
+
+export interface UiExecutionPlanDetail extends UiExecutionPlan {
+  plan_cases: UiExecutionPlanCase[]
+  runs: UiExecutionRun[]
+  analysis: ExecutionPlanAnalysis
 }
 
 export interface MetricDefinition {

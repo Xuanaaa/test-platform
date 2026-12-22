@@ -233,10 +233,12 @@ class UiExecutionRunOut(ORMModel):
     project_id: str
     version_id: str | None
     repo_id: str | None
+    plan_id: str | None = None
     run_key: str
     pipeline_id: str
     branch: str
     plan_key: str
+    run_scope: str = "FULL"
     trigger_type: str
     env_name: str
     runner_node: str
@@ -254,6 +256,87 @@ class UiExecutionRunOut(ORMModel):
 
 class UiExecutionRunDetailOut(UiExecutionRunOut):
     case_records: list[UiCaseExecRecordOut] = []
+
+
+class UiExecutionPlanCaseOut(ORMModel):
+    id: str
+    plan_id: str
+    case_key: str
+    case_code: str
+    source_case_ref: str
+    name: str
+    module_name: str
+    suite: str
+    suite_title: str
+    engine_type: str
+    owner_name: str
+    priority: str
+    tags: list[str]
+    latest_status: str
+    block_category: str
+    impact_level: str
+    failure_category: str
+    diagnosis_phenomenon: str
+    diagnosis_summary: str
+    diagnosis_impact: str
+    diagnosis_suggestion: str
+    error_message: str
+    trace_id: str
+    has_warning: bool
+    warning_message: str
+    latest_run_id: str | None
+    latest_run_key: str
+    latest_duration_ms: int
+    latest_replay_url: str
+    latest_data_file: str
+    latest_executed_at: datetime | None
+    execution_count: int
+    pass_count: int
+    fail_count: int
+    seq_no: int
+
+
+class UiExecutionPlanOut(ORMModel):
+    id: str
+    project_id: str
+    version_id: str | None
+    repo_id: str | None
+    plan_key: str
+    name: str
+    description: str
+    source_type: str
+    source_ref: str
+    branch: str
+    env_name: str
+    created_by: str
+    tags: list[str]
+    status: str
+    total_cases: int
+    executed_cases: int
+    not_run_count: int
+    running_count: int
+    passed_count: int
+    failed_count: int
+    data_blocked_count: int
+    business_issue_count: int
+    script_issue_count: int
+    other_failed_count: int
+    warning_count: int
+    run_count: int
+    completion_rate: float
+    pass_rate: float
+    latest_run_id: str | None
+    latest_run_key: str
+    latest_run_at: datetime | None
+    extra_meta: dict[str, Any]
+    created_at: datetime
+    updated_at: datetime
+
+
+class UiExecutionPlanDetailOut(UiExecutionPlanOut):
+    plan_cases: list[UiExecutionPlanCaseOut] = []
+    runs: list[UiExecutionRunOut] = []
+    analysis: dict[str, Any] = {}
 
 
 # ---------- External Ingest OpenAPI ----------
@@ -323,12 +406,24 @@ class GenericArtifactIngest(BaseModel):
 class UiCaseRecordInput(BaseModel):
     case_name: str
     module_name: str = ""
+    suite: str = ""
+    suite_title: str = ""
     engine_type: str = "YAML"
     status: str = "PASSED"
     retry_count: int = 0
     duration_ms: int = 0
     error_category: str = ""
     error_message: str = ""
+    block_category: str = ""
+    impact_level: str = ""
+    failure_category_code: str = ""
+    diagnosis_phenomenon: str = ""
+    diagnosis_summary: str = ""
+    diagnosis_impact: str = ""
+    diagnosis_suggestion: str = ""
+    trace_id: str = ""
+    has_warning: bool = False
+    warning_message: str = ""
     step_snapshots: list[dict[str, Any]] = []
     ai_token_usage: dict[str, Any] = {}
     replay_rel_path: str = ""
@@ -343,6 +438,9 @@ class UiRunIngest(BaseModel):
     pipeline_id: str = ""
     branch: str = "main"
     plan_key: str = "default"
+    plan_name: str = ""
+    run_scope: str = "FULL"
+    source_ref: str = ""
     trigger_type: str = "CI"
     env_name: str = "staging"
     runner_node: str = ""

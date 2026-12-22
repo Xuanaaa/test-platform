@@ -25,6 +25,7 @@ from app.routers import (
     ui_cases,
     ui_runs,
 )
+from app.services.execution_plan_service import ensure_execution_plan_schema
 from app.services.seed import seed_demo_data
 
 
@@ -32,6 +33,7 @@ from app.services.seed import seed_demo_data
 async def lifespan(_app: FastAPI):
     if settings.auto_create_tables:
         Base.metadata.create_all(bind=engine)
+        ensure_execution_plan_schema(engine)
     if settings.auto_seed_demo:
         with SessionLocal() as db:
             seed_demo_data(db)

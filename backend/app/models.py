@@ -241,6 +241,106 @@ class UiAutoCase(Base):
     owner_name: Mapped[str] = mapped_column(String(64), default="", nullable=False)
 
 
+class UiExecutionPlan(Base):
+    """UI 自动化执行计划：代表一次完整的目标测试范围（如 170 条用例），可关联多次执行记录并按最后一次结果实时汇总达成度。"""
+
+    __tablename__ = "tp_ui_execution_plan"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True)
+    version_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_version.id", ondelete="SET NULL"), nullable=True, index=True)
+    repo_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_ui_auto_repo.id", ondelete="SET NULL"), nullable=True, index=True)
+    plan_key: Mapped[str] = mapped_column(String(120), unique=True, index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    source_type: Mapped[str] = mapped_column(String(32), default="MANUAL_CASES", nullable=False)
+    source_ref: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    branch: Mapped[str] = mapped_column(String(100), default="main", nullable=False)
+    env_name: Mapped[str] = mapped_column(String(64), default="staging", nullable=False)
+    created_by: Mapped[str] = mapped_column(String(120), default="automation-repo", nullable=False)
+    tags: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="IN_PROGRESS", nullable=False)
+
+    # Latest-run aggregated rollup metrics across all planned cases
+    total_cases: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    executed_cases: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    not_run_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    running_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    passed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    data_blocked_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    business_issue_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    script_issue_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    other_failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    warning_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    run_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    completion_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("0.00"), nullable=False)
+    pass_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("0.00"), nullable=False)
+
+    latest_run_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    latest_run_key: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    latest_run_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    extra_meta: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+    plan_cases: Mapped[list["UiExecutionPlanCase"]] = relationship(
+        back_populates="plan", cascade="all, delete-orphan", order_by="UiExecutionPlanCase.seq_no"
+    )
+    runs: Mapped[list["UiExecutionRun"]] = relationship(
+        back_populates="plan", order_by="UiExecutionRun.started_at.desc()"
+    )
+
+
+class UiExecutionPlanCase(Base):
+    """执行计划下的每条预期自动化用例，持久化并实时刷新其最后一次执行记录的结果与归因阻塞分类。"""
+
+    __tablename__ = "tp_ui_execution_plan_case"
+    __table_args__ = (Index("idx_plan_case_lookup", "plan_id", "case_key"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    plan_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_ui_execution_plan.id", ondelete="CASCADE"), index=True)
+    case_key: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    case_code: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    source_case_ref: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    name: Mapped[str] = mapped_column(String(300), nullable=False)
+    module_name: Mapped[str] = mapped_column(String(120), default="default", nullable=False)
+    suite: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    suite_title: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    engine_type: Mapped[str] = mapped_column(String(16), default="PW", nullable=False)
+    owner_name: Mapped[str] = mapped_column(String(64), default="qa-team", nullable=False)
+    priority: Mapped[str] = mapped_column(String(16), default="P1", nullable=False)
+    tags: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+
+    # Latest execution rollup for this planned case
+    latest_status: Mapped[str] = mapped_column(String(32), default="NOT_RUN", index=True, nullable=False)
+    block_category: Mapped[str] = mapped_column(String(32), default="", index=True, nullable=False)
+    impact_level: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    failure_category: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    diagnosis_phenomenon: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    diagnosis_summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    diagnosis_impact: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    diagnosis_suggestion: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    error_message: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    trace_id: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    has_warning: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    warning_message: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
+    latest_run_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    latest_run_key: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    latest_duration_ms: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    latest_replay_url: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    latest_data_file: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    latest_executed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    execution_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    pass_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    fail_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    seq_no: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+    plan: Mapped["UiExecutionPlan"] = relationship(back_populates="plan_cases")
+
+
 class UiExecutionRun(Base):
     __tablename__ = "tp_ui_execution_run"
 
@@ -248,10 +348,12 @@ class UiExecutionRun(Base):
     project_id: Mapped[str] = mapped_column(String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True)
     version_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_version.id", ondelete="SET NULL"), nullable=True, index=True)
     repo_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_ui_auto_repo.id", ondelete="SET NULL"), nullable=True, index=True)
+    plan_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tp_ui_execution_plan.id", ondelete="SET NULL"), nullable=True, index=True)
     run_key: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
     pipeline_id: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     branch: Mapped[str] = mapped_column(String(100), default="main", nullable=False)
-    plan_key: Mapped[str] = mapped_column(String(100), default="default", nullable=False)
+    plan_key: Mapped[str] = mapped_column(String(120), default="default", index=True, nullable=False)
+    run_scope: Mapped[str] = mapped_column(String(32), default="FULL", nullable=False)  # FULL / PARTIAL / DEBUG / RETRY
     trigger_type: Mapped[str] = mapped_column(String(32), default="CI", nullable=False)
     env_name: Mapped[str] = mapped_column(String(64), default="staging", nullable=False)
     runner_node: Mapped[str] = mapped_column(String(100), default="ubuntu-4c8g-e2e-runner", nullable=False)
@@ -266,6 +368,7 @@ class UiExecutionRun(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
+    plan: Mapped["UiExecutionPlan | None"] = relationship(back_populates="runs")
     case_records: Mapped[list["UiCaseExecRecord"]] = relationship(
         back_populates="run", cascade="all, delete-orphan"
     )

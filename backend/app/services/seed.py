@@ -18,11 +18,14 @@ from app.models import (
     TestPoint,
     UiAutoRepo,
     UiCaseExecRecord,
+    UiExecutionPlan,
     UiExecutionRun,
     Version,
 )
+from app.services.execution_plan_service import attach_run_and_rollup_plan, upsert_execution_plan
 from app.services.markdown_slicer import sha256_text, slice_markdown
 from app.services.metric_engine import ensure_preset_metrics, recompute_project_metrics
+
 
 def _seed_evaluation_observability_demo(db: Session, project: Project) -> None:
     """Idempotently seed realistic AgentOps workitems, stage timings, 3 models, Feishu tag metrics, and initial snapshot."""
@@ -952,6 +955,428 @@ def _seed_sdk_telemetry_demo(db: Session, project: Project, version: Version | N
     db.commit()
 
 
+def _seed_execution_plans_demo(db: Session, project: Project, version: Version | None) -> None:
+    """Idempotently seed a realistic multi-run ExecutionPlan showing Passed / Data Blocked / Business Issue / Script Issue / Not Run."""
+    existing_plan = db.scalar(
+        select(UiExecutionPlan).where(UiExecutionPlan.plan_key == "plan-v24-promo-checkout")
+    )
+    if existing_plan:
+        return
+
+    repo = db.scalar(select(UiAutoRepo).where(UiAutoRepo.project_id == project.id))
+    now = datetime.utcnow()
+
+    planned_cases = [
+        {
+            "case_code": "TC-101",
+            "source_case_ref": "手工用例 TC-101 · 满300减50后不可叠加满280平台券",
+            "name": "下单页叠加满减与平台优惠券校验",
+            "module_name": "满减与优惠券叠加",
+            "suite": "cases/promo/coupon-stack.yaml",
+            "suite_title": "满减与平台券叠加规则",
+            "engine_type": "YAML",
+            "owner_name": "qa-commerce",
+            "priority": "P0",
+        },
+        {
+            "case_code": "TC-102",
+            "source_case_ref": "手工用例 TC-102 · 折后恰好等于280门槛边界可叠加",
+            "name": "满减折后恰好等于门槛金额叠加平台券",
+            "module_name": "满减与优惠券叠加",
+            "suite": "cases/promo/coupon-stack.yaml",
+            "suite_title": "满减与平台券叠加规则",
+            "engine_type": "YAML",
+            "owner_name": "qa-commerce",
+            "priority": "P0",
+        },
+        {
+            "case_code": "TC-103",
+            "source_case_ref": "手工用例 TC-103 · 多店铺跨店满减合并结算",
+            "name": "跨店满减与单品直降优先级结算校验",
+            "module_name": "满减与优惠券叠加",
+            "suite": "cases/promo/cross-store.yaml",
+            "suite_title": "跨店满减优先级",
+            "engine_type": "YAML",
+            "owner_name": "qa-commerce",
+            "priority": "P1",
+        },
+        {
+            "case_code": "TC-104",
+            "source_case_ref": "手工用例 TC-104 · 过期优惠券结算页置灰拦截",
+            "name": "已过期平台优惠券自动置灰不可勾选",
+            "module_name": "满减与优惠券叠加",
+            "suite": "specs/promo/expired-coupon.spec.ts",
+            "suite_title": "过期券与限领拦截",
+            "engine_type": "PW",
+            "owner_name": "qa-commerce",
+            "priority": "P1",
+        },
+        {
+            "case_code": "TC-105",
+            "source_case_ref": "手工用例 TC-105 · 红包抵扣后实付0.01元边界",
+            "name": "叠加红包抵扣最低实付金额边界校验",
+            "module_name": "满减与优惠券叠加",
+            "suite": "specs/promo/redpacket-boundary.spec.ts",
+            "suite_title": "红包抵扣边界",
+            "engine_type": "PW",
+            "owner_name": "qa-commerce",
+            "priority": "P2",
+        },
+        {
+            "case_code": "TC-201",
+            "source_case_ref": "手工用例 TC-201 · 普通商品加购并提交订单",
+            "name": "标准商品加购并提交普通订单",
+            "module_name": "交易主流程",
+            "suite": "specs/order/order-create.spec.ts",
+            "suite_title": "普通订单下单主链路",
+            "engine_type": "PW",
+            "owner_name": "qa-trade",
+            "priority": "P0",
+        },
+        {
+            "case_code": "TC-202",
+            "source_case_ref": "手工用例 TC-202 · 预售商品定金尾款提交",
+            "name": "预售商品定金支付与订单状态流转",
+            "module_name": "交易主流程",
+            "suite": "specs/order/presale-order.spec.ts",
+            "suite_title": "预售定金下单",
+            "engine_type": "PW",
+            "owner_name": "qa-trade",
+            "priority": "P1",
+        },
+        {
+            "case_code": "TC-203",
+            "source_case_ref": "手工用例 TC-203 · 库存扣减与超卖拦截",
+            "name": "限购商品超额加购库存不足拦截提示",
+            "module_name": "交易主流程",
+            "suite": "specs/order/stock-limit.spec.ts",
+            "suite_title": "库存与限购拦截",
+            "engine_type": "PW",
+            "owner_name": "qa-trade",
+            "priority": "P0",
+        },
+        {
+            "case_code": "TC-204",
+            "source_case_ref": "手工用例 TC-204 · 企业大宗采购开票提交",
+            "name": "企业大宗采购选择专票抬头并提交订单",
+            "module_name": "交易主流程",
+            "suite": "cases/order/b2b-invoice.yaml",
+            "suite_title": "企业采购开票",
+            "engine_type": "YAML",
+            "owner_name": "qa-trade",
+            "priority": "P1",
+        },
+        {
+            "case_code": "TC-301",
+            "source_case_ref": "手工用例 TC-301 · 拆单部分退款分摊精度",
+            "name": "拆单部分退款金额精度校验",
+            "module_name": "逆向退款与券回滚",
+            "suite": "specs/refund/split-refund.spec.ts",
+            "suite_title": "拆单部分退款",
+            "engine_type": "PW",
+            "owner_name": "qa-refund",
+            "priority": "P0",
+        },
+        {
+            "case_code": "TC-302",
+            "source_case_ref": "手工用例 TC-302 · 全额退款回滚有效平台券",
+            "name": "全部子单全额退款后有效平台券自动回滚至卡包",
+            "module_name": "逆向退款与券回滚",
+            "suite": "specs/refund/coupon-rollback.spec.ts",
+            "suite_title": "退款优惠券回滚",
+            "engine_type": "PW",
+            "owner_name": "qa-refund",
+            "priority": "P0",
+        },
+        {
+            "case_code": "TC-303",
+            "source_case_ref": "手工用例 TC-303 · 售后退款审核驳回重提",
+            "name": "售后退款单被驳回后修改原因重新发起申请",
+            "module_name": "逆向退款与券回滚",
+            "suite": "cases/refund/resubmit.yaml",
+            "suite_title": "退款驳回重提",
+            "engine_type": "YAML",
+            "owner_name": "qa-refund",
+            "priority": "P1",
+        },
+        {
+            "case_code": "TC-304",
+            "source_case_ref": "手工用例 TC-304 · 30天超期订单关闭售后入口",
+            "name": "超出售后期订单隐藏退款申请入口校验",
+            "module_name": "逆向退款与券回滚",
+            "suite": "cases/refund/overdue-guard.yaml",
+            "suite_title": "超期订单售后限制",
+            "engine_type": "YAML",
+            "owner_name": "qa-refund",
+            "priority": "P2",
+        },
+        {
+            "case_code": "TC-401",
+            "source_case_ref": "手工用例 TC-401 · 合规组件五项状态筛选",
+            "name": "合规组件列表五项状态枚举筛选校验",
+            "module_name": "合规与选商",
+            "suite": "cases/compliance/status-filter.yaml",
+            "suite_title": "合规组件状态筛选",
+            "engine_type": "YAML",
+            "owner_name": "qa-compliance",
+            "priority": "P1",
+        },
+        {
+            "case_code": "TC-402",
+            "source_case_ref": "手工用例 TC-402 · 选商发起单据提交",
+            "name": "选商发起页填写项目与物料并提交选商申请",
+            "module_name": "合规与选商",
+            "suite": "cases/supplier/create-sourcing.yaml",
+            "suite_title": "选商发起提交",
+            "engine_type": "YAML",
+            "owner_name": "qa-compliance",
+            "priority": "P0",
+        },
+        {
+            "case_code": "TC-403",
+            "source_case_ref": "手工用例 TC-403 · 供应商资质附件上传",
+            "name": "供应商准入资质文件上传与审批流转",
+            "module_name": "合规与选商",
+            "suite": "cases/supplier/qualification-upload.yaml",
+            "suite_title": "供应商资质上传",
+            "engine_type": "YAML",
+            "owner_name": "qa-compliance",
+            "priority": "P2",
+        },
+    ]
+
+    plan = upsert_execution_plan(
+        db,
+        project=project,
+        plan_key="plan-v24-promo-checkout",
+        name="v2.4.0 促销交易与选商自动化验收计划（手工用例转化）",
+        planned_cases=planned_cases,
+        version=version,
+        repo=repo,
+        description="由手工测试用例集 REQ-2041（16 条核心场景）生成的自动化执行计划，聚合多次回归与调试执行结果，实时识别通过、数据阻塞、业务缺陷与遗漏未执行用例。",
+        source_type="MANUAL_CASES",
+        source_ref="REQ-2041 · 手工用例集 v2.4 (16条)",
+        branch="release/2.4",
+        env_name="staging",
+        created_by="e2e-plan-agent",
+        tags=["v2.4.0", "大促回归", "手工转自动化"],
+    )
+
+    existing_run = db.scalar(select(UiExecutionRun).where(UiExecutionRun.run_key == "gl-1042"))
+    if existing_run:
+        existing_run.plan_key = plan.plan_key
+        existing_run.run_scope = "PARTIAL"
+        attach_run_and_rollup_plan(
+            db,
+            project=project,
+            run=existing_run,
+            plan_key=plan.plan_key,
+            plan_name=plan.name,
+            version=version,
+            repo=repo,
+            case_records=[
+                {
+                    "case_name": "下单页叠加满减与平台优惠券校验",
+                    "module_name": "满减与优惠券叠加",
+                    "suite": "cases/promo/coupon-stack.yaml",
+                    "engine_type": "YAML",
+                    "status": "FAILED",
+                    "duration_ms": 18400,
+                    "block_category": "BUSINESS_ISSUE",
+                    "impact_level": "product_bug",
+                    "error_category": "业务断言失败",
+                    "diagnosis_phenomenon": "在「订单结算页」勾选满 300 减 50 后，页面实付金额错误显示为 ¥220.00，且本应置灰的满 280 平台券仍处于可选状态。",
+                    "diagnosis_summary": "店铺满减折算后未触发平台券门槛重算，导致低门槛订单仍可叠加抵扣 30 元。",
+                    "diagnosis_impact": "影响大促资损与结算金额准确性，属于产品业务缺陷，阻断发版。",
+                    "diagnosis_suggestion": "核查促销引擎门槛校验接口，确保先扣减店铺满减再校验平台券门槛。",
+                    "error_message": "AssertionError: 期望实付金额 ¥250.00，实际页面展示 ¥220.00",
+                    "trace_id": "1133447485159227392",
+                },
+                {
+                    "case_name": "标准商品加购并提交普通订单",
+                    "module_name": "交易主流程",
+                    "suite": "specs/order/order-create.spec.ts",
+                    "engine_type": "PW",
+                    "status": "PASSED",
+                    "duration_ms": 9200,
+                },
+                {
+                    "case_name": "拆单部分退款金额精度校验",
+                    "module_name": "逆向退款与券回滚",
+                    "suite": "specs/refund/split-refund.spec.ts",
+                    "engine_type": "PW",
+                    "status": "PASSED",
+                    "duration_ms": 15200,
+                },
+            ],
+        )
+
+    run2 = UiExecutionRun(
+        project_id=project.id,
+        version_id=version.id if version else None,
+        repo_id=repo.id if repo else None,
+        plan_id=plan.id,
+        run_key="gl-1048-batch",
+        pipeline_id="1048",
+        branch="release/2.4",
+        plan_key=plan.plan_key,
+        run_scope="PARTIAL",
+        trigger_type="CI",
+        env_name="staging",
+        runner_node="ubuntu-4c8g-e2e-runner",
+        status="FAILED",
+        total_count=8,
+        passed_count=4,
+        failed_count=4,
+        pass_rate=Decimal("50.00"),
+        duration_ms=86400,
+        report_url="/reports/e2e-full-demo-001/index.html",
+        summary_json={"reportName": "促销与交易批次回归 #1048", "statistic": {"total": 8, "passed": 4, "failed": 4}},
+        started_at=now - timedelta(minutes=8),
+        finished_at=now - timedelta(minutes=6),
+    )
+    db.add(run2)
+    db.flush()
+    attach_run_and_rollup_plan(
+        db,
+        project=project,
+        run=run2,
+        plan_key=plan.plan_key,
+        plan_name=plan.name,
+        version=version,
+        repo=repo,
+        case_records=[
+            {"case_name": "满减折后恰好等于门槛金额叠加平台券", "module_name": "满减与优惠券叠加", "suite": "cases/promo/coupon-stack.yaml", "engine_type": "YAML", "status": "PASSED", "duration_ms": 11200},
+            {"case_name": "跨店满减与单品直降优先级结算校验", "module_name": "满减与优惠券叠加", "suite": "cases/promo/cross-store.yaml", "engine_type": "YAML", "status": "PASSED", "duration_ms": 9800},
+            {"case_name": "已过期平台优惠券自动置灰不可勾选", "module_name": "满减与优惠券叠加", "suite": "specs/promo/expired-coupon.spec.ts", "engine_type": "PW", "status": "PASSED", "duration_ms": 5400},
+            {"case_name": "全部子单全额退款后有效平台券自动回滚至卡包", "module_name": "逆向退款与券回滚", "suite": "specs/refund/coupon-rollback.spec.ts", "engine_type": "PW", "status": "PASSED", "duration_ms": 10300},
+            {
+                "case_name": "预售商品定金支付与订单状态流转",
+                "module_name": "交易主流程",
+                "suite": "specs/order/presale-order.spec.ts",
+                "engine_type": "PW",
+                "status": "BLOCKED",
+                "duration_ms": 4800,
+                "block_category": "DATA_BLOCKED",
+                "impact_level": "env_or_auth",
+                "error_category": "测试数据阻塞",
+                "diagnosis_phenomenon": "在「预售商品详情页」选择测试预售 SKU 提交定金时，页面提示“活动已结束/无可用预售库存”，未能进入定金支付页。",
+                "diagnosis_summary": "staging 环境的预售测试商品 SKU-PRESALE-01 活动排期已过期且库存为 0，前置测试数据未就绪。",
+                "diagnosis_impact": "非产品功能缺陷，属于测试数据阻塞，需补充有效预售活动与库存数据后重跑。",
+                "diagnosis_suggestion": "调用造数脚本重新生成有效预售活动 SKU，或刷新测试账号可用预售商品池。",
+            },
+            {
+                "case_name": "限购商品超额加购库存不足拦截提示",
+                "module_name": "交易主流程",
+                "suite": "specs/order/stock-limit.spec.ts",
+                "engine_type": "PW",
+                "status": "BLOCKED",
+                "duration_ms": 3900,
+                "block_category": "DATA_BLOCKED",
+                "impact_level": "env_or_auth",
+                "error_category": "测试数据阻塞",
+                "diagnosis_phenomenon": "在「商品详情页」将限购测试商品加入购物车时，商品已被其他回归任务买空，无法触发超额限购校验。",
+                "diagnosis_summary": "并发测试共用同一限购商品 ID 导致库存归零，测试数据状态冲突。",
+                "diagnosis_impact": "属于测试数据隔离问题，不影响线上真实业务功能。",
+                "diagnosis_suggestion": "为每条用例分配独立测试 SKU 或在 beforeEach 补足测试库存。",
+            },
+            {
+                "case_name": "选商发起页填写项目与物料并提交选商申请",
+                "module_name": "合规与选商",
+                "suite": "cases/supplier/create-sourcing.yaml",
+                "engine_type": "YAML",
+                "status": "FAILED",
+                "duration_ms": 14600,
+                "block_category": "BUSINESS_ISSUE",
+                "impact_level": "product_bug",
+                "error_category": "后端接口业务报错",
+                "diagnosis_phenomenon": "在「选商发起」页面点击「提交选商申请」后，页面弹出“物料主数据校验异常，提交失败”错误提示，未能跳转到选商详情页。",
+                "diagnosis_summary": "提交选商接口返回业务失败码 E0000，后端主数据校验服务拒绝了合法新增物料行。",
+                "diagnosis_impact": "影响真实用户发起选商申请，属于核心业务阻塞缺陷。",
+                "diagnosis_suggestion": "依据 traceID 排查选商提交后端日志与物料校验规则。",
+                "trace_id": "1133447485159881024",
+            },
+            {
+                "case_name": "合规组件列表五项状态枚举筛选校验",
+                "module_name": "合规与选商",
+                "suite": "cases/compliance/status-filter.yaml",
+                "engine_type": "YAML",
+                "status": "FAILED",
+                "duration_ms": 20400,
+                "block_category": "SCRIPT_ISSUE",
+                "impact_level": "script_issue",
+                "error_category": "脚本/等待时序问题",
+                "diagnosis_phenomenon": "在「合规组件列表」打开页面加载数据时，页面已正常展示列表数据，但自动化测试卡在加载等待阶段未能继续点击状态筛选下拉框。",
+                "diagnosis_summary": "并非页面或接口故障，而是自动化脚本的就绪等待逻辑存在时序问题，把已成功返回的列表请求误判为未加载完成导致等待超时。",
+                "diagnosis_impact": "未发现产品功能缺陷，不影响正常业务使用与上线；仅需修正脚本等待条件后补跑。",
+                "diagnosis_suggestion": "调整页面就绪检查逻辑，先注册接口监听或改用列表行渲染完成断言。",
+            },
+        ],
+    )
+
+    run3 = UiExecutionRun(
+        project_id=project.id,
+        version_id=version.id if version else None,
+        repo_id=repo.id if repo else None,
+        plan_id=plan.id,
+        run_key="debug-1051-retry",
+        pipeline_id="1051",
+        branch="release/2.4",
+        plan_key=plan.plan_key,
+        run_scope="DEBUG",
+        trigger_type="MANUAL",
+        env_name="staging",
+        runner_node="local-agent-runner",
+        status="FAILED",
+        total_count=2,
+        passed_count=1,
+        failed_count=1,
+        pass_rate=Decimal("50.00"),
+        duration_ms=19200,
+        report_url="/reports/e2e-full-demo-001/index.html",
+        summary_json={"reportName": "售后与企业采购局部调试 #1051", "statistic": {"total": 2, "passed": 1, "failed": 1}},
+        started_at=now - timedelta(minutes=3),
+        finished_at=now - timedelta(minutes=2),
+    )
+    db.add(run3)
+    db.flush()
+    attach_run_and_rollup_plan(
+        db,
+        project=project,
+        run=run3,
+        plan_key=plan.plan_key,
+        plan_name=plan.name,
+        version=version,
+        repo=repo,
+        case_records=[
+            {
+                "case_name": "售后退款单被驳回后修改原因重新发起申请",
+                "module_name": "逆向退款与券回滚",
+                "suite": "cases/refund/resubmit.yaml",
+                "engine_type": "YAML",
+                "status": "PASSED",
+                "duration_ms": 12800,
+            },
+            {
+                "case_name": "企业大宗采购选择专票抬头并提交订单",
+                "module_name": "交易主流程",
+                "suite": "cases/order/b2b-invoice.yaml",
+                "engine_type": "YAML",
+                "status": "BLOCKED",
+                "duration_ms": 6400,
+                "block_category": "DATA_BLOCKED",
+                "impact_level": "env_or_auth",
+                "error_category": "账号/权限数据阻塞",
+                "diagnosis_phenomenon": "在「企业采购订单确认页」点击「选择专票抬头」时，测试账号下无已认证企业抬头，页面弹出“请先完成企业资质认证”提示。",
+                "diagnosis_summary": "当前测试账号缺少企业专票认证数据，无法继续验证专票开具提交流程。",
+                "diagnosis_impact": "属于测试账号数据准备不足，非产品功能异常。",
+                "diagnosis_suggestion": "切换至已认证 B2B 测试账号或在造数阶段预置企业专票抬头。",
+            },
+        ],
+    )
+    db.commit()
+
+
 def seed_demo_data(db: Session) -> None:
     ensure_preset_metrics(db)
 
@@ -960,6 +1385,7 @@ def seed_demo_data(db: Session) -> None:
         existing_ver = db.scalar(select(Version).where(Version.project_id == existing_proj.id))
         _seed_sdk_telemetry_demo(db, existing_proj, existing_ver)
         _seed_evaluation_observability_demo(db, existing_proj)
+        _seed_execution_plans_demo(db, existing_proj, existing_ver)
         return
 
     now = datetime.utcnow()
@@ -1386,4 +1812,5 @@ def seed_demo_data(db: Session) -> None:
     db.commit()
     _seed_sdk_telemetry_demo(db, project, version)
     _seed_evaluation_observability_demo(db, project)
+    _seed_execution_plans_demo(db, project, version)
     recompute_project_metrics(db, project.id)

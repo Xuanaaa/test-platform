@@ -33,6 +33,7 @@ from app.schemas import (
     UiExecutionRunOut,
     UiRunIngest,
 )
+from app.services.execution_plan_service import attach_run_and_rollup_plan
 from app.services.markdown_slicer import sha256_text, slice_markdown
 from app.services.metric_engine import recompute_project_metrics
 from app.services.report_materializer import materialize_ui_report
@@ -316,6 +317,7 @@ def ingest_generic_artifact(
 def ingest_ui_run(payload: UiRunIngest, db: Session = Depends(get_db)):
     """接收外部上报的 UI 自动化 JSON 报告数据，自动落库并物化标准静态报告视图。"""
     proj, ver = _resolve_project_and_version(db, payload.project_key, payload.version_name)
+    repo = None
     repo_id = None
     if payload.repo_key:
         repo = db.scalar(select(UiAutoRepo).where(UiAutoRepo.repo_key == payload.repo_key))
@@ -361,6 +363,10 @@ def ingest_ui_run(payload: UiRunIngest, db: Session = Depends(get_db)):
         db.delete(existing)
         db.flush()
 
+    effective_plan_key = (payload.plan_key or "").strip()
+    if not effective_plan_key or effective_plan_key == "default":
+        effective_plan_key = f"plan-{payload.repo_key or payload.project_key}-{payload.branch.replace('/', '-')}"
+
     run = UiExecutionRun(
         project_id=proj.id,
         version_id=ver.id if ver else None,
@@ -368,7 +374,8 @@ def ingest_ui_run(payload: UiRunIngest, db: Session = Depends(get_db)):
         run_key=payload.run_key,
         pipeline_id=payload.pipeline_id,
         branch=payload.branch,
-        plan_key=payload.plan_key,
+        plan_key=effective_plan_key,
+        run_scope=(payload.run_scope or "FULL").upper(),
         trigger_type=payload.trigger_type,
         env_name=payload.env_name,
         runner_node=payload.runner_node,
@@ -387,7 +394,22 @@ def ingest_ui_run(payload: UiRunIngest, db: Session = Depends(get_db)):
 
     if payload.case_records:
         for rec in payload.case_records:
-            db.add(UiCaseExecRecord(run_id=run.id, **rec.model_dump()))
+            db.add(
+                UiCaseExecRecord(
+                    run_id=run.id,
+                    case_name=rec.case_name,
+                    module_name=rec.module_name,
+                    engine_type=rec.engine_type,
+                    status=rec.status,
+                    retry_count=rec.retry_count,
+                    duration_ms=rec.duration_ms,
+                    error_category=rec.error_category,
+                    error_message=rec.error_message,
+                    step_snapshots=rec.step_snapshots,
+                    ai_token_usage=rec.ai_token_usage,
+                    replay_rel_path=rec.replay_rel_path,
+                )
+            )
     elif payload.replay_index:
         for item in payload.replay_index.values():
             db.add(
@@ -398,10 +420,25 @@ def ingest_ui_run(payload: UiRunIngest, db: Session = Depends(get_db)):
                     engine_type="YAML" if "yaml" in str(item.get("engine", "")).lower() else "PW",
                     status=str(item.get("status", "PASSED")).upper(),
                     duration_ms=int(item.get("durationMs") or 0),
+                    error_category=item.get("failureCategory", ""),
                     error_message=item.get("failureMessage", ""),
                     replay_rel_path=item.get("dataUrl", ""),
                 )
             )
+
+    attach_run_and_rollup_plan(
+        db,
+        project=proj,
+        run=run,
+        plan_key=effective_plan_key,
+        plan_name=payload.plan_name or report_name,
+        version=ver,
+        repo=repo,
+        replay_index=payload.replay_index,
+        replay_data=payload.replay_data,
+        case_records=[c.model_dump() for c in payload.case_records] if payload.case_records else None,
+        source_ref=payload.source_ref,
+    )
 
     db.add(
         DeliveryArtifact(

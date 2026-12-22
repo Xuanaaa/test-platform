@@ -11,7 +11,7 @@ from typing import Any
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
 from app.database import SessionLocal, get_db
@@ -20,7 +20,25 @@ from app.models import (
     Project,
     UiAutoRepo,
     UiCaseExecRecord,
+    UiExecutionPlan,
+    UiExecutionPlanCase,
     UiExecutionRun,
+    Version,
+)
+from app.schemas import (
+    UiExecutionPlanCaseOut,
+    UiExecutionPlanDetailOut,
+    UiExecutionPlanOut,
+    UiExecutionRunOut,
+)
+from app.services.execution_plan_service import (
+    attach_run_and_rollup_plan,
+    build_plan_analysis,
+    classify_block_category,
+    normalize_case_status,
+    recompute_plan_metrics,
+    update_plan_case_live,
+    upsert_execution_plan,
 )
 
 router = APIRouter(tags=["Live Execution Plans"])
@@ -62,12 +80,57 @@ def build_smart_plan_name(
 
 class PlannedCaseInput(BaseModel):
     test_id: str | None = None
+    case_key: str = ""
+    case_code: str = ""
+    source_case_ref: str = ""
     name: str
     full_name: str = ""
     module: str = "default"
+    module_name: str = ""
     owner: str = "qa-team"
+    owner_name: str = ""
     suite: str = ""
+    suite_title: str = ""
     engine: str = "playwright"
+    engine_type: str = ""
+    priority: str = "P1"
+    tags: list[str] = []
+    initial_status: str = "NOT_RUN"
+    block_category: str = ""
+    diagnosis_phenomenon: str = ""
+    diagnosis_summary: str = ""
+
+
+class ExecutionPlanCreateRequest(BaseModel):
+    project_key: str
+    version_name: str | None = None
+    repo_key: str = ""
+    plan_key: str
+    name: str = ""
+    description: str = ""
+    source_type: str = "MANUAL_CASES"  # MANUAL_CASES / REQUIREMENT / CATALOG / AGENT_GEN
+    source_ref: str = ""
+    branch: str = "main"
+    env_name: str = "staging"
+    created_by: str = "automation-repo"
+    tags: list[str] = []
+    extra_meta: dict[str, Any] = {}
+    replace_scope: bool = False
+    planned_cases: list[PlannedCaseInput] = []
+
+
+class PlanCaseDirectStatusItem(BaseModel):
+    case_key: str = ""
+    case_code: str = ""
+    name: str = ""
+    status: str  # NOT_RUN / PASSED / FAILED / BLOCKED / SKIPPED
+    block_category: str = ""  # DATA_BLOCKED / BUSINESS_ISSUE / SCRIPT_ISSUE / OTHER_FAILED
+    failure_category: str = ""
+    diagnosis_phenomenon: str = ""
+    diagnosis_summary: str = ""
+    diagnosis_impact: str = ""
+    diagnosis_suggestion: str = ""
+    error_message: str = ""
 
 
 class PlanStartRequest(BaseModel):
@@ -78,6 +141,8 @@ class PlanStartRequest(BaseModel):
     pipeline_id: str = ""
     branch: str = "main"
     plan_key: str = "default"
+    run_scope: str = "FULL"  # FULL / PARTIAL / DEBUG / RETRY
+    source_ref: str = ""
     trigger_type: str = "CI"
     env_name: str = "staging"
     runner_node: str = ""
@@ -204,19 +269,188 @@ def _rebuild_live_summary(
     }
 
 
-@router.post("/api/v1/ingest/ui-runs/start")
-def start_execution_plan(payload: PlanStartRequest, db: Session = Depends(get_db)):
-    """SDK 发起执行任务时立即调用：创建 RUNNING 状态执行计划并初始化用例范围列表。"""
+@router.post("/api/v1/ingest/execution-plans", response_model=UiExecutionPlanOut)
+def ingest_execution_plan(payload: ExecutionPlanCreateRequest, db: Session = Depends(get_db)):
+    """自动化项目/Agent 创建或更新执行计划及其全量预期用例清单（保留已有用例的最新执行进展）。"""
     proj = db.scalar(select(Project).where(Project.project_key == payload.project_key))
     if not proj:
         raise HTTPException(status_code=404, detail=f"未找到项目 project_key={payload.project_key}")
+
+    ver = None
+    if payload.version_name:
+        ver = db.scalar(
+            select(Version).where(Version.project_id == proj.id, Version.name == payload.version_name)
+        )
+        if not ver:
+            ver = Version(project_id=proj.id, name=payload.version_name, enabled=True)
+            db.add(ver)
+            db.flush()
+
+    repo = None
+    if payload.repo_key:
+        repo = db.scalar(select(UiAutoRepo).where(UiAutoRepo.repo_key == payload.repo_key))
+
+    modules = [c.module_name or c.module for c in payload.planned_cases]
+    plan_name = build_smart_plan_name(
+        explicit_name=payload.name,
+        repo_key=payload.repo_key or payload.project_key,
+        branch=payload.branch,
+        trigger_type="AGENT" if payload.source_type == "AGENT_GEN" else "MANUAL",
+        modules=modules,
+        tags=payload.tags,
+    )
+
+    plan = upsert_execution_plan(
+        db,
+        project=proj,
+        plan_key=payload.plan_key,
+        name=plan_name,
+        planned_cases=[c.model_dump() for c in payload.planned_cases],
+        version=ver,
+        repo=repo,
+        description=payload.description,
+        source_type=payload.source_type,
+        source_ref=payload.source_ref,
+        branch=payload.branch,
+        env_name=payload.env_name,
+        created_by=payload.created_by,
+        tags=payload.tags,
+        extra_meta=payload.extra_meta,
+        replace_scope=payload.replace_scope,
+    )
+    db.commit()
+    db.refresh(plan)
+    return UiExecutionPlanOut.model_validate(plan)
+
+
+@router.post("/api/v1/ingest/execution-plans/{plan_key}/cases/status", response_model=UiExecutionPlanOut)
+def batch_update_plan_case_status(
+    plan_key: str,
+    items: list[PlanCaseDirectStatusItem],
+    db: Session = Depends(get_db),
+):
+    """允许自动化项目或 Agent 直接回写计划内用例的阻塞原因或状态（如前置数据准备失败直接标记为 DATA_BLOCKED）。"""
+    plan = db.scalar(
+        select(UiExecutionPlan)
+        .options(selectinload(UiExecutionPlan.plan_cases))
+        .where(UiExecutionPlan.plan_key == plan_key)
+    )
+    if not plan:
+        raise HTTPException(status_code=404, detail=f"执行计划 {plan_key} 不存在")
+
+    cases = list(plan.plan_cases)
+    for item in items:
+        target = None
+        if item.case_key:
+            target = next((c for c in cases if c.case_key == item.case_key), None)
+        if not target and item.case_code:
+            target = next((c for c in cases if c.case_code == item.case_code), None)
+        if not target and item.name:
+            target = next((c for c in cases if c.name == item.name), None)
+        if not target:
+            continue
+        st = normalize_case_status(item.status)
+        target.latest_status = st
+        target.block_category = classify_block_category(
+            status=st,
+            explicit_block_category=item.block_category,
+            failure_category=item.failure_category,
+            diagnosis_phenomenon=item.diagnosis_phenomenon,
+            diagnosis_summary=item.diagnosis_summary,
+            error_message=item.error_message,
+        )
+        if item.failure_category:
+            target.failure_category = item.failure_category[:64]
+        if item.diagnosis_phenomenon:
+            target.diagnosis_phenomenon = item.diagnosis_phenomenon
+        if item.diagnosis_summary:
+            target.diagnosis_summary = item.diagnosis_summary
+        if item.diagnosis_impact:
+            target.diagnosis_impact = item.diagnosis_impact
+        if item.diagnosis_suggestion:
+            target.diagnosis_suggestion = item.diagnosis_suggestion
+        if item.error_message:
+            target.error_message = item.error_message
+        target.updated_at = datetime.utcnow()
+
+    recompute_plan_metrics(db, plan)
+    db.commit()
+    db.refresh(plan)
+    return UiExecutionPlanOut.model_validate(plan)
+
+
+@router.get("/api/v1/execution-plans", response_model=list[UiExecutionPlanOut])
+def list_execution_plans(
+    project_id: str | None = None,
+    project_key: str | None = None,
+    status: str | None = None,
+    db: Session = Depends(get_db),
+):
+    """查询执行计划列表（每个计划聚合其下全部预期用例的最后一次执行结果与阻塞归因分布）。"""
+    q = select(UiExecutionPlan)
+    if project_id:
+        q = q.where(UiExecutionPlan.project_id == project_id)
+    elif project_key:
+        proj = db.scalar(select(Project).where(Project.project_key == project_key))
+        if not proj:
+            return []
+        q = q.where(UiExecutionPlan.project_id == proj.id)
+    if status:
+        q = q.where(UiExecutionPlan.status == status.upper())
+    plans = db.scalars(q.order_by(UiExecutionPlan.updated_at.desc())).all()
+    return [UiExecutionPlanOut.model_validate(p) for p in plans]
+
+
+@router.get("/api/v1/execution-plans/{plan_key}", response_model=UiExecutionPlanDetailOut)
+def get_execution_plan_detail(plan_key: str, db: Session = Depends(get_db)):
+    """获取执行计划完整详情：计划元数据 + 全量预期用例（按最后一次执行汇总）+ 关联的多次执行记录 + 模块与阻塞分析。"""
+    plan = db.scalar(
+        select(UiExecutionPlan)
+        .options(
+            selectinload(UiExecutionPlan.plan_cases),
+            selectinload(UiExecutionPlan.runs),
+        )
+        .where(UiExecutionPlan.plan_key == plan_key)
+    )
+    if not plan:
+        raise HTTPException(status_code=404, detail=f"执行计划 {plan_key} 不存在")
+    analysis = build_plan_analysis(plan, list(plan.plan_cases))
+    out = UiExecutionPlanOut.model_validate(plan).model_dump()
+    return UiExecutionPlanDetailOut(
+        **out,
+        plan_cases=[UiExecutionPlanCaseOut.model_validate(c) for c in plan.plan_cases],
+        runs=[UiExecutionRunOut.model_validate(r) for r in plan.runs],
+        analysis=analysis,
+    )
+
+
+@router.get("/api/v1/execution-plans/{plan_key}/analysis")
+def get_execution_plan_analysis(plan_key: str, db: Session = Depends(get_db)):
+    """面向产品经理与自动化 Agent 的结构化计划进展与阻塞分析摘要接口。"""
+    plan = db.scalar(
+        select(UiExecutionPlan)
+        .options(selectinload(UiExecutionPlan.plan_cases))
+        .where(UiExecutionPlan.plan_key == plan_key)
+    )
+    if not plan:
+        raise HTTPException(status_code=404, detail=f"执行计划 {plan_key} 不存在")
+    return build_plan_analysis(plan, list(plan.plan_cases))
+
+
+@router.post("/api/v1/ingest/ui-runs/start")
+def start_execution_plan(payload: PlanStartRequest, db: Session = Depends(get_db)):
+    """SDK 发起单次执行记录时调用：创建 RUNNING 状态执行记录并挂载至对应执行计划，初始化本次执行范围。"""
+    proj = db.scalar(select(Project).where(Project.project_key == payload.project_key))
+    if not proj:
+        raise HTTPException(status_code=404, detail=f"未找到项目 project_key={payload.project_key}")
+    repo = None
     repo_id = None
     if payload.repo_key:
         repo = db.scalar(select(UiAutoRepo).where(UiAutoRepo.repo_key == payload.repo_key))
         if repo:
             repo_id = repo.id
 
-    modules = [c.module for c in payload.planned_cases]
+    modules = [c.module_name or c.module for c in payload.planned_cases]
     plan_name = build_smart_plan_name(
         explicit_name=payload.plan_name,
         repo_key=payload.repo_key,
@@ -233,9 +467,11 @@ def start_execution_plan(payload: PlanStartRequest, db: Session = Depends(get_db
 
     index_map: dict[str, Any] = {}
     for idx, c in enumerate(payload.planned_cases):
-        eng = "midscene-yaml" if "yaml" in c.engine.lower() else "playwright"
+        raw_eng = c.engine_type or c.engine
+        eng = "midscene-yaml" if "yaml" in raw_eng.lower() else "playwright"
+        mod = c.module_name or c.module or "default"
         suite = c.suite or (
-            f"cases/{c.module}.yaml" if eng == "midscene-yaml" else f"specs/{c.module}.spec.ts"
+            f"cases/{mod}.yaml" if eng == "midscene-yaml" else f"specs/{mod}.spec.ts"
         )
         full_name = c.full_name or f"{suite} › {c.name}"
         tid = c.test_id or _short_hash(f"{payload.run_key}:{full_name}:{idx}", 32)
@@ -247,9 +483,10 @@ def start_execution_plan(payload: PlanStartRequest, db: Session = Depends(get_db
             "status": "pending",
             "durationMs": 0,
             "engine": eng,
-            "module": c.module,
-            "owner": c.owner,
+            "module": mod,
+            "owner": c.owner_name or c.owner,
             "suite": suite,
+            "suiteTitle": c.suite_title or "",
             "stepsCount": 0,
             "changedCount": 0,
             "failedStepsCount": 0,
@@ -267,13 +504,18 @@ def start_execution_plan(payload: PlanStartRequest, db: Session = Depends(get_db
         db.delete(existing)
         db.flush()
 
+    effective_plan_key = (payload.plan_key or "").strip()
+    if not effective_plan_key or effective_plan_key == "default":
+        effective_plan_key = f"plan-{payload.repo_key or payload.project_key}-{payload.branch.replace('/', '-')}"
+
     run = UiExecutionRun(
         project_id=proj.id,
         repo_id=repo_id,
         run_key=payload.run_key,
         pipeline_id=payload.pipeline_id,
         branch=payload.branch,
-        plan_key=payload.plan_key,
+        plan_key=effective_plan_key,
+        run_scope=(payload.run_scope or "FULL").upper(),
         trigger_type=payload.trigger_type,
         env_name=payload.env_name,
         runner_node=payload.runner_node or "e2e-sdk-runner",
@@ -289,13 +531,28 @@ def start_execution_plan(payload: PlanStartRequest, db: Session = Depends(get_db
         finished_at=None,
     )
     db.add(run)
+    db.flush()
+
+    plan = attach_run_and_rollup_plan(
+        db,
+        project=proj,
+        run=run,
+        plan_key=effective_plan_key,
+        plan_name=plan_name,
+        repo=repo,
+        replay_index=index_map,
+        source_ref=payload.source_ref,
+        is_live_start=True,
+    )
     db.commit()
     db.refresh(run)
     return {
         "run_key": run.run_key,
-        "plan_name": plan_name,
+        "plan_key": plan.plan_key,
+        "plan_name": plan.name,
         "status": run.status,
         "total_count": run.total_count,
+        "plan_route": f"/execution-plans/{plan.plan_key}",
         "report_route": f"/ui-runs/{run.run_key}/report",
     }
 
@@ -372,6 +629,18 @@ def update_plan_case_status(
     run.pass_rate = Decimal(str(summary["passRate"]))
     run.duration_ms = int(summary["time"]["duration"])
     run.summary_json = summary
+    update_plan_case_live(
+        db,
+        run=run,
+        case_name=entry["name"],
+        suite=str(entry.get("suite") or ""),
+        status=st,
+        duration_ms=payload.duration_ms,
+        failure_message=payload.failure_message,
+        data_file=str(entry.get("dataFile") or ""),
+        data_url=str(entry.get("dataUrl") or ""),
+        replay_data=payload.replay_data,
+    )
     db.commit()
     return {"run_key": run_key, "case": entry["name"], "status": st, "progress": summary["progressRate"]}
 
@@ -415,8 +684,12 @@ def finish_execution_plan(
     run.duration_ms = payload.duration_ms or int(summary["time"]["duration"])
     run.summary_json = summary
     run.finished_at = datetime.utcnow()
+    if run.plan_id:
+        plan = db.get(UiExecutionPlan, run.plan_id)
+        if plan:
+            recompute_plan_metrics(db, plan)
     db.commit()
-    return {"run_key": run_key, "status": final_status, "pass_rate": float(run.pass_rate)}
+    return {"run_key": run_key, "plan_key": run.plan_key, "status": final_status, "pass_rate": float(run.pass_rate)}
 
 
 async def _run_simulated_parallel_plan(run_key: str):
@@ -493,9 +766,10 @@ async def _run_simulated_parallel_plan(run_key: str):
 async def trigger_simulated_live_plan(
     background_tasks: BackgroundTasks,
     project_key: str = "mall-trade",
+    plan_key: str | None = None,
     db: Session = Depends(get_db),
 ):
-    """一键发起模拟的 2-Worker 并行实时执行计划，方便直接验收执行中进度与单条已完成用例回放。"""
+    """一键发起模拟的 2-Worker 并行实时执行记录（可关联到已有执行计划下），验收实时进度与计划聚合刷新。"""
     src_root = settings.storage_path / "reports" / "e2e-full-demo-001"
     src_index: dict[str, Any] = _read_json(src_root / "replay-index.json", {})
     run_key = f"live-{datetime.now().strftime('%H%M%S')}"
@@ -519,7 +793,9 @@ async def trigger_simulated_live_plan(
             repo_key="mall-e2e",
             run_key=run_key,
             branch="main",
-            plan_key="live-parallel-demo",
+            plan_key=plan_key or "live-parallel-demo",
+            plan_name="实时并行调试计划" if not plan_key else "",
+            run_scope="DEBUG" if plan_key else "FULL",
             trigger_type="MANUAL",
             env_name="staging",
             runner_node="ubuntu-4c8g-e2e-runner (2 workers)",

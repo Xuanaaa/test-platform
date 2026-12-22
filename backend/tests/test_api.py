@@ -247,3 +247,148 @@ def test_full_platform_workflow():
         proc_dash = client.get("/api/v1/process-dashboard", params={"project_id": proj_id, "days": 14}).json()
         assert proc_dash["operations"]["window_days"] == 14
         assert len(proc_dash["operations"]["daily_ops_trend"]) == 14
+
+        # 10. Execution Plan (1 Plan -> Many Runs, latest-run rollup & blocker classification)
+        plans_list = client.get("/api/v1/execution-plans", params={"project_id": proj_id}).json()
+        assert any(p["plan_key"] == "plan-v24-promo-checkout" for p in plans_list)
+
+        plan_key = "plan-170-workflow-test"
+        create_plan_res = client.post(
+            "/api/v1/ingest/execution-plans",
+            json={
+                "project_key": "mall-trade",
+                "repo_key": "mall-e2e",
+                "plan_key": plan_key,
+                "name": "选商与合规自动化验收计划（手工用例转化）",
+                "source_type": "MANUAL_CASES",
+                "source_ref": "REQ-3001 · 手工用例集 (5条示例)",
+                "branch": "release/3.0",
+                "env_name": "staging",
+                "planned_cases": [
+                    {"case_code": "M-001", "name": "选商发起正常提交", "module": "选商", "suite": "cases/sourcing/submit.yaml", "engine": "YAML"},
+                    {"case_code": "M-002", "name": "预售商品定金下单", "module": "交易", "suite": "specs/order/presale.spec.ts", "engine": "PW"},
+                    {"case_code": "M-003", "name": "满减叠加平台券门槛校验", "module": "促销", "suite": "cases/promo/stack.yaml", "engine": "YAML"},
+                    {"case_code": "M-004", "name": "合规组件五项状态筛选", "module": "合规", "suite": "cases/compliance/filter.yaml", "engine": "YAML"},
+                    {"case_code": "M-005", "name": "供应商资质附件上传", "module": "合规", "suite": "cases/compliance/upload.yaml", "engine": "YAML"},
+                ],
+            },
+        )
+        assert create_plan_res.status_code == 200
+        p0 = create_plan_res.json()
+        assert p0["total_cases"] == 5
+        assert p0["not_run_count"] == 5
+        assert p0["run_count"] == 0
+
+        # Run #1: partial batch of 3 cases (1 passed, 1 data_blocked, 1 business_issue)
+        run1_res = client.post(
+            "/api/v1/ingest/ui-runs",
+            json={
+                "project_key": "mall-trade",
+                "repo_key": "mall-e2e",
+                "plan_key": plan_key,
+                "run_key": "plan-test-run-01",
+                "run_scope": "PARTIAL",
+                "branch": "release/3.0",
+                "duration_ms": 22000,
+                "case_records": [
+                    {"case_name": "选商发起正常提交", "module_name": "选商", "suite": "cases/sourcing/submit.yaml", "engine_type": "YAML", "status": "PASSED", "duration_ms": 8000},
+                    {
+                        "case_name": "预售商品定金下单",
+                        "module_name": "交易",
+                        "suite": "specs/order/presale.spec.ts",
+                        "engine_type": "PW",
+                        "status": "BLOCKED",
+                        "duration_ms": 4000,
+                        "block_category": "DATA_BLOCKED",
+                        "diagnosis_phenomenon": "在「预售详情页」提交定金时提示无可用测试库存。",
+                    },
+                    {
+                        "case_name": "满减叠加平台券门槛校验",
+                        "module_name": "促销",
+                        "suite": "cases/promo/stack.yaml",
+                        "engine_type": "YAML",
+                        "status": "FAILED",
+                        "duration_ms": 10000,
+                        "block_category": "BUSINESS_ISSUE",
+                        "impact_level": "product_bug",
+                        "diagnosis_phenomenon": "在「订单结算页」勾选满减后实付金额错误且未置灰平台券。",
+                    },
+                ],
+            },
+        )
+        assert run1_res.status_code == 200
+        assert run1_res.json()["plan_key"] == plan_key
+
+        d1 = client.get(f"/api/v1/execution-plans/{plan_key}").json()
+        assert d1["total_cases"] == 5
+        assert d1["executed_cases"] == 3
+        assert d1["passed_count"] == 1
+        assert d1["data_blocked_count"] == 1
+        assert d1["business_issue_count"] == 1
+        assert d1["not_run_count"] == 2
+        assert d1["run_count"] == 1
+
+        # Run #2: debug run fixing M-002 to PASSED, and running M-004 which fails with SCRIPT_ISSUE
+        run2_res = client.post(
+            "/api/v1/ingest/ui-runs",
+            json={
+                "project_key": "mall-trade",
+                "repo_key": "mall-e2e",
+                "plan_key": plan_key,
+                "run_key": "plan-test-run-02-debug",
+                "run_scope": "DEBUG",
+                "branch": "release/3.0",
+                "duration_ms": 18000,
+                "case_records": [
+                    {"case_name": "预售商品定金下单", "module_name": "交易", "suite": "specs/order/presale.spec.ts", "engine_type": "PW", "status": "PASSED", "duration_ms": 6000},
+                    {
+                        "case_name": "合规组件五项状态筛选",
+                        "module_name": "合规",
+                        "suite": "cases/compliance/filter.yaml",
+                        "engine_type": "YAML",
+                        "status": "FAILED",
+                        "duration_ms": 12000,
+                        "impact_level": "script_issue",
+                        "diagnosis_phenomenon": "在「合规组件列表」加载时自动化脚本等待超时未点击下拉框。",
+                    },
+                ],
+            },
+        )
+        assert run2_res.status_code == 200
+
+        d2 = client.get(f"/api/v1/execution-plans/{plan_key}").json()
+        assert d2["total_cases"] == 5
+        assert d2["executed_cases"] == 4
+        assert d2["passed_count"] == 2
+        assert d2["data_blocked_count"] == 0
+        assert d2["business_issue_count"] == 1
+        assert d2["script_issue_count"] == 1
+        assert d2["not_run_count"] == 1
+        assert d2["run_count"] == 2
+        assert len(d2["runs"]) == 2
+        assert len(d2["plan_cases"]) == 5
+
+        # Verify Agent/PM structured analysis endpoint
+        analysis = client.get(f"/api/v1/execution-plans/{plan_key}/analysis").json()
+        assert analysis["totals"]["passed_count"] == 2
+        assert len(analysis["blockers"]["business_issue"]) == 1
+        assert len(analysis["blockers"]["script_issue"]) == 1
+        assert len(analysis["blockers"]["not_run"]) == 1
+        assert analysis["blockers"]["not_run"][0]["case_code"] == "M-005"
+
+        # Idempotent plan update adding 1 new case must preserve existing latest-run results
+        resync = client.post(
+            "/api/v1/ingest/execution-plans",
+            json={
+                "project_key": "mall-trade",
+                "plan_key": plan_key,
+                "name": "选商与合规自动化验收计划（补充用例）",
+                "planned_cases": [
+                    {"case_code": "M-001", "name": "选商发起正常提交", "module": "选商", "suite": "cases/sourcing/submit.yaml", "engine": "YAML"},
+                    {"case_code": "M-006", "name": "新增异常边界用例", "module": "合规", "suite": "cases/compliance/edge.yaml", "engine": "YAML"},
+                ],
+            },
+        ).json()
+        assert resync["total_cases"] == 6
+        assert resync["passed_count"] == 2
+        assert resync["not_run_count"] == 2

@@ -11,6 +11,8 @@ import type {
   Requirement,
   TelemetryEvent,
   UiAutoRepo,
+  UiExecutionPlan,
+  UiExecutionPlanDetail,
   UiExecutionRun,
   UiExecutionRunDetail,
   Version,
@@ -94,11 +96,21 @@ export const api = {
   getMindmap: (artifactId: string) =>
     http.get<MindmapPayload>(`/artifacts/${artifactId}/mindmap`).then((r) => r.data),
 
-  // UI Runs
-  listUiRuns: (projectId?: string, versionId?: string) =>
+  // Execution Plans (Plan-level 1st class concept)
+  listExecutionPlans: (params?: { project_id?: string; project_key?: string; status?: string }) =>
+    http.get<UiExecutionPlan[]>('/execution-plans', { params }).then((r) => r.data),
+  getExecutionPlanDetail: (planKey: string) =>
+    http.get<UiExecutionPlanDetail>(`/execution-plans/${encodeURIComponent(planKey)}`).then((r) => r.data),
+  getExecutionPlanAnalysis: (planKey: string) =>
+    http.get(`/execution-plans/${encodeURIComponent(planKey)}/analysis`).then((r) => r.data),
+  ingestExecutionPlan: (payload: Record<string, any>) =>
+    http.post<UiExecutionPlan>('/ingest/execution-plans', payload).then((r) => r.data),
+
+  // UI Runs (Individual execution records under an Execution Plan)
+  listUiRuns: (projectId?: string, versionId?: string, planKey?: string) =>
     http
       .get<UiExecutionRun[]>('/ui-runs', {
-        params: { project_id: projectId, version_id: versionId },
+        params: { project_id: projectId, version_id: versionId, plan_key: planKey },
       })
       .then((r) => r.data),
   getUiRun: (runId: string) =>
@@ -107,12 +119,12 @@ export const api = {
     http.get<UiExecutionRunDetail>(`/ui-runs/by-key/${runKey}`).then((r) => r.data),
   ingestUiRun: (payload: Record<string, any>) =>
     http.post<UiExecutionRun>('/ingest/ui-runs', payload).then((r) => r.data),
-  simulateLivePlan: (projectKey: string) =>
+  simulateLivePlan: (projectKey: string, planKey?: string) =>
     http
-      .post<{ run_key: string; plan_name: string; status: string; report_route: string }>(
+      .post<{ run_key: string; plan_key?: string; plan_name: string; status: string; report_route: string }>(
         '/ui-runs/simulate-live',
         null,
-        { params: { project_key: projectKey } },
+        { params: { project_key: projectKey, ...(planKey ? { plan_key: planKey } : {}) } },
       )
       .then((r) => r.data),
   listUiCaseCatalogs: (projectId?: string) =>

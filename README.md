@@ -61,7 +61,7 @@ python -m app.config_keys init
 
 生产使用 HTTPS。仅本机联调可在后端设置 `CONFIG_ALLOW_LOCAL_HTTP=true`，通过回环地址访问。直接进入[本机环境变量页](http://127.0.0.1:5173/settings?tab=env)，无需输入管理令牌。当前所有能访问管理接口的用户均可修改配置、签发令牌，请将服务限制在可信网络内。已有旧变量的实例升级前需备份并执行离线迁移，旧明文接口已下线。
 
-- [UI 自动化项目初始化与 Test Platform 接入 SOP（领导审阅 + 同事实操）](docs/e2e-onboarding-sop.md)
+- [UI 自动化新项目接入与 Test Platform 上报操作指南（SOP）](docs/e2e-onboarding-sop.md)
 - [配置维护、旧数据迁移、权限和加密接口](docs/configuration.md)
 - [可分发的项目初始化总控 Skill](.agents/skills/e2e-project-init/SKILL.md)、[平台接入 Skill](.agents/skills/test-platform/SKILL.md) 和 [产品接入清单](examples/config/onboard.json)
 - [GitLab CI 作业](examples/config/gitlab-ci.yml) 和 [容器入口](examples/config/Dockerfile)

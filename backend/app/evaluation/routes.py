@@ -13,16 +13,24 @@ from app.config import settings
 from app.database import get_db
 from app.evaluation.connectors import get_connector_status
 from app.evaluation.models import EvalJob, EvalSnapshot
+from app.evaluation.signals import (
+    evaluate_quality_signals,
+    ingest_quality_signals,
+    list_quality_signals,
+)
 from app.evaluation.storage import (
     annotation_row_to_dict,
     ensure_metric_configs,
     get_dashboard_payload,
     get_metric_members,
     get_object_detail,
+    get_perf_stages_payload,
+    get_workitem_detail_payload,
     ingest_facts,
     job_row_to_dict,
     list_annotations,
     list_evaluation_objects,
+    list_workitems_payload,
     metric_config_to_dict,
     publish_snapshot,
     submit_annotation,
@@ -33,6 +41,7 @@ from app.evaluation.types import (
     EvalJobCreateIn,
     EvaluationIngestIn,
     MetricConfigItemIn,
+    QualitySignalIngestIn,
     format_iso_utc,
     parse_iso_utc,
 )
@@ -138,6 +147,8 @@ def get_evaluation_dashboard(
     model: str | None = None,
     from_date: str | None = None,
     to_date: str | None = None,
+    window: str = "7d",
+    env: str | None = None,
     snapshot_id: str | None = None,
     filter_id: str | None = None,
     db: Session = Depends(get_db),
@@ -161,9 +172,162 @@ def get_evaluation_dashboard(
         filters,
         snapshot_id=snapshot_id,
         filter_id=filter_id,
+        window=window,
+        env=env,
     )
     payload["connectors"] = get_connector_status()
     return payload
+
+
+@router.get("/evaluations/perf/stages")
+def get_evaluation_perf_stages(
+    project_id: str = Query(...),
+    window: str = "7d",
+    agent: str | None = None,
+    env: str | None = None,
+    snapshot_id: str | None = None,
+    db: Session = Depends(get_db),
+):
+    """通用动态执行环节耗时拆解接口（公司按需通过 stage_timing 信号自定义 stage_key）。"""
+    proj = _require_project(db, project_id=project_id)
+    return get_perf_stages_payload(
+        db,
+        proj.id,
+        window=window,
+        agent=agent,
+        env=env,
+        snapshot_id=snapshot_id,
+    )
+
+
+@router.get("/evaluations/workitems")
+def list_evaluation_workitems(
+    project_id: str = Query(...),
+    snapshot_id: str | None = None,
+    window: str | None = None,
+    task_type: str | None = None,
+    status: str | None = None,
+    cause: str | None = None,
+    agent: str | None = None,
+    model: str | None = None,
+    stage: str | None = None,
+    product_id: str | None = None,
+    env: str | None = None,
+    keyword: str | None = None,
+    page: int = 1,
+    page_size: int = 50,
+    db: Session = Depends(get_db),
+):
+    """过程明细：铺平的 AgentOps / AutoWonder 工单列表（不含飞书缺陷明细）。"""
+    proj = _require_project(db, project_id=project_id)
+    return list_workitems_payload(
+        db,
+        proj.id,
+        snapshot_id=snapshot_id,
+        window=window,
+        task_type=task_type,
+        status=status,
+        cause=cause,
+        agent=agent,
+        model=model,
+        stage=stage,
+        product_id=product_id,
+        env=env,
+        keyword=keyword,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/evaluations/workitems/{workitem_id:path}")
+def get_evaluation_workitem_detail(
+    workitem_id: str,
+    project_id: str = Query(...),
+    snapshot_id: str | None = None,
+    db: Session = Depends(get_db),
+):
+    """工单详情抽屉：评估器输出结论 + 对话变更 + 执行环节耗时瀑布 + AgentOps 活动轨迹 + 质量表记录。"""
+    proj = _require_project(db, project_id=project_id)
+    return get_workitem_detail_payload(
+        db,
+        proj.id,
+        workitem_id,
+        snapshot_id=snapshot_id,
+    )
+
+
+@router.post("/evaluations/signals/ingest")
+def post_quality_signals_ingest(
+    payload: QualitySignalIngestIn,
+    request: Request,
+    project_id: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    """
+    统一通用质量信号上报与 Review 打标写入接口（写入质量表 tp_eval_quality_signal）：
+      - metric_supplement : 缺少/外部补充指标上报（飞书标签聚合统计、手工用例采纳、产品/需求台账等）
+      - stage_timing      : 公司自定义执行环节耗时上报
+      - workitem_dialogue : 工单用户对话中修改的 Case / 数据变更上报并自动评估
+      - platform_review   : 平台 Review 打标写入质量表并自动重算（eval_mode='code'）或交由评估 Agent（eval_mode='agent'）
+    """
+    eff_pid = payload.project_id or project_id
+    proj = _require_project(db, project_id=eff_pid, project_key=payload.project_key)
+    default_op = payload.signals[0].operator if payload.signals else "system"
+    operator, op_source = _resolve_operator_context(request, default_op)
+    return ingest_quality_signals(
+        db,
+        proj.id,
+        payload.signals,
+        eval_mode=payload.eval_mode,
+        auto_evaluate=payload.auto_evaluate,
+        operator_source=op_source,
+        default_operator=operator,
+        inline_worker=settings.eval_inline_worker,
+    )
+
+
+@router.get("/evaluations/signals")
+def get_quality_signals(
+    project_id: str = Query(...),
+    signal_type: str | None = None,
+    status: str | None = None,
+    workitem_id: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+    db: Session = Depends(get_db),
+):
+    """查询质量表记录（供审计追溯或外部评估 Agent 拉取待评估信号）。"""
+    proj = _require_project(db, project_id=project_id)
+    return list_quality_signals(
+        db,
+        proj.id,
+        signal_type=signal_type,
+        status=status,
+        workitem_id=workitem_id,
+        page=page,
+        page_size=page_size,
+    )
+
+
+class SignalEvaluateIn(BaseModel):
+    signal_ids: list[str] | None = None
+    eval_mode: str = "code"
+
+
+@router.post("/evaluations/signals/evaluate")
+def post_evaluate_quality_signals(
+    payload: SignalEvaluateIn,
+    project_id: str = Query(...),
+    db: Session = Depends(get_db),
+):
+    """手动或由评估 Agent 触发对质量表待评估记录的统一评估计算并发布新快照。"""
+    proj = _require_project(db, project_id=project_id)
+    return evaluate_quality_signals(
+        db,
+        proj.id,
+        signal_ids=payload.signal_ids,
+        eval_mode=payload.eval_mode,
+    )
 
 
 @router.get("/evaluations/definitions")

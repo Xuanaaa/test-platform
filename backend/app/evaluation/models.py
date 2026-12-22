@@ -297,3 +297,44 @@ class EvalConnectorCursor(Base):
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     meta_json: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class EvalQualitySignal(Base):
+    """
+    Unified quality table (质量表) for:
+      1. metric_supplement  - Missing/external metric data (e.g., Feishu tag-aggregate recall, manual adoption)
+      2. stage_timing       - Pluggable execution stage durations adapted per company
+      3. workitem_dialogue  - Structured case/data change signals extracted from workitem user dialogue
+      4. platform_review    - Human review/tagging actions performed on the platform
+    All writes enter this table first and then trigger code-based or Agent-based evaluation.
+    """
+
+    __tablename__ = "tp_eval_quality_signal"
+    __table_args__ = (
+        UniqueConstraint("project_id", "signal_uid", name="uq_eval_quality_signal_uid"),
+        Index("idx_eval_signal_proj_status", "project_id", "status", "created_at"),
+        Index("idx_eval_signal_proj_wi", "project_id", "workitem_id"),
+        Index("idx_eval_signal_proj_type", "project_id", "signal_type"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("tp_project.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    signal_uid: Mapped[str] = mapped_column(String(128), nullable=False)
+    signal_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    source: Mapped[str] = mapped_column(String(64), default="external_api", nullable=False)
+    workitem_id: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    target_kind: Mapped[str] = mapped_column(String(32), default="workitem", nullable=False)
+    target_id: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    eval_mode: Mapped[str] = mapped_column(String(16), default="code", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="pending_eval", nullable=False)
+    operator: Mapped[str] = mapped_column(String(100), default="system", nullable=False)
+    operator_source: Mapped[str] = mapped_column(String(32), default="SELF_REPORTED", nullable=False)
+    payload_json: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    result_json: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    job_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    snapshot_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    evaluated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

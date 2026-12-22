@@ -24,6 +24,672 @@ from app.models import (
 from app.services.markdown_slicer import sha256_text, slice_markdown
 from app.services.metric_engine import ensure_preset_metrics, recompute_project_metrics
 
+def _seed_evaluation_observability_demo(db: Session, project: Project) -> None:
+    """Idempotently seed realistic AgentOps workitems, stage timings, 3 models, Feishu tag metrics, and initial snapshot."""
+    from app.evaluation.models import EvalSnapshot
+    from app.evaluation.storage import ingest_facts, publish_snapshot
+    from app.evaluation.types import FactIn, format_iso_utc, utcnow_naive
+
+    existing_snap = db.scalar(
+        select(EvalSnapshot.id).where(EvalSnapshot.project_id == project.id).limit(1)
+    )
+    if existing_snap:
+        return
+
+    now = utcnow_naive()
+    days = [format_iso_utc(now - timedelta(days=6 - i)) or "" for i in range(7)]
+    d0, d1, d2, d3, d4, d5, d6 = days
+
+    facts: list[FactIn] = []
+
+    # 1. Product catalog & Core Requirements (Platform + Feishu tag aggregates - NO raw Feishu defects!)
+    products = [
+        ("prod-mall", "商城交易中心", True, 16, 6, "大促活动页待补造数"),
+        ("prod-crm", "CRM 客户增长", True, 11, 4, "审批多角色权限待配"),
+        ("prod-order", "订单履约中心", True, 9, 3, "三方物流回调待 Mock"),
+        ("prod-fin", "财务清结算", True, 6, 2, "月结对账规划中"),
+        ("prod-open", "开放平台网关", False, 0, 0, "尚未接入自动化"),
+    ]
+    for pid, pname, connected, tot_bug, auto_bug, gap in products:
+        facts.append(
+            FactIn(
+                kind="product",
+                object_id=pid,
+                version=1,
+                occurred_at=d0,
+                source="qualityhub_platform",
+                title=pname,
+                product_id=pid,
+                data={"eligible": True, "connected": connected, "gap": gap},
+            )
+        )
+        if tot_bug > 0:
+            facts.append(
+                FactIn(
+                    kind="feishu_tag_metric",
+                    object_id=f"fs-tag-{pid}-v24",
+                    version=1,
+                    occurred_at=d6,
+                    source="feishu_project",
+                    title=f"{pname} · 飞书标签缺陷聚合 (v2.4.0)",
+                    product_id=pid,
+                    iteration="v2.4.0",
+                    data={
+                        "product_name": pname,
+                        "version_name": "v2.4.0",
+                        "tag_name": "自动化拦截",
+                        "total_process_defects": tot_bug,
+                        "auto_intercepted_defects": auto_bug,
+                        "gap": gap,
+                    },
+                )
+            )
+    facts.append(
+        FactIn(
+            kind="ledger",
+            object_id="seed-ledger-products",
+            version=1,
+            occurred_at=d0,
+            source="qualityhub_platform",
+            title="应接入产品台账",
+            data={"entity": "product", "complete": True},
+        )
+    )
+
+    reqs = [
+        ("REQ-2401", "优惠券叠加结算升级", "prod-mall", True),
+        ("REQ-2402", "订单拆单部分退款", "prod-mall", True),
+        ("REQ-2403", "大促秒杀库存扣减", "prod-mall", False),
+        ("REQ-2408", "多级折扣商机审批", "prod-crm", True),
+        ("REQ-2409", "客户公海自动回收", "prod-crm", True),
+        ("REQ-2410", "跨区销售线索转移", "prod-crm", False),
+        ("REQ-2412", "仓储批量拆单出库", "prod-order", True),
+        ("REQ-2413", "三方物流异常回调", "prod-order", False),
+        ("REQ-2415", "财务月结对账校验", "prod-fin", True),
+    ]
+    for rid, rtitle, pid, validated in reqs:
+        facts.append(
+            FactIn(
+                kind="requirement",
+                object_id=rid,
+                version=1,
+                occurred_at=d2,
+                source="qualityhub_platform",
+                title=rtitle,
+                product_id=pid,
+                requirement_id=rid,
+                data={"core": True, "validated": validated},
+            )
+        )
+    facts.append(
+        FactIn(
+            kind="ledger",
+            object_id="seed-ledger-reqs",
+            version=1,
+            occurred_at=d0,
+            source="qualityhub_platform",
+            title="核心需求台账",
+            data={"entity": "requirement", "complete": True},
+        )
+    )
+
+    # 2. Flattened AgentOps / AutoWonder Workitems (case_gen / case_exec / manual_gen)
+    workitems_seed = [
+        {
+            "id": "AW-20261222-041",
+            "task_type": "case_gen",
+            "title": "REQ-2401 优惠券叠加结算 · 自动化用例生成",
+            "product_id": "prod-mall",
+            "req_id": "REQ-2401",
+            "agent": "autocase-agent",
+            "model": "deepseek-v3",
+            "status": "delivered",
+            "status_label": "已交付",
+            "cause": "DATA",
+            "dur_ms": 34200,
+            "day": d6,
+            "feishu_tags": ["REQ-2401"],
+            "stages": [
+                ("prepare_match", "前置准备 & 历史匹配", 0, 11200),
+                ("action_visual", "页面操作 & 视觉定位", 11200, 13800),
+                ("heal_diagnose", "自愈重试 & 根因排查", 25000, 7400),
+                ("report_sync", "报告产出 & 平台上报", 32400, 1800),
+            ],
+        },
+        {
+            "id": "AW-20261222-039",
+            "task_type": "case_exec",
+            "title": "商城核心交易域 · Staging 定时回归执行",
+            "product_id": "prod-mall",
+            "req_id": "REQ-2401",
+            "agent": "ui-exec-agent",
+            "model": "qwen-vl-max",
+            "status": "defect_found",
+            "status_label": "发现缺陷",
+            "cause": "PRODUCT",
+            "dur_ms": 28400,
+            "day": d6,
+            "feishu_bugs": 2,
+            "feishu_tags": ["标签: 自动化拦截 (已创建 2 单)"],
+            "stages": [
+                ("prepare_match", "前置准备 & 历史匹配", 0, 2400),
+                ("action_visual", "页面操作 & 视觉定位", 2400, 12200),
+                ("heal_diagnose", "自愈重试 & 根因排查", 14600, 11600),
+                ("report_sync", "报告产出 & 平台上报", 26200, 2200),
+            ],
+        },
+        {
+            "id": "AW-20261222-035",
+            "task_type": "case_gen",
+            "title": "REQ-2408 多级折扣商机审批 · 自动化用例生成",
+            "product_id": "prod-crm",
+            "req_id": "REQ-2408",
+            "agent": "autocase-agent",
+            "model": "deepseek-v3",
+            "status": "waiting",
+            "status_label": "待补充",
+            "cause": "KNOWLEDGE",
+            "dur_ms": 26100,
+            "day": d5,
+            "feishu_tags": ["REQ-2408"],
+            "stages": [
+                ("prepare_match", "前置准备 & 历史匹配", 0, 5400),
+                ("action_visual", "页面操作 & 视觉定位", 5400, 12800),
+                ("heal_diagnose", "自愈重试 & 根因排查", 18200, 6100),
+                ("report_sync", "报告产出 & 平台上报", 24300, 1800),
+            ],
+        },
+        {
+            "id": "AW-20261221-029",
+            "task_type": "case_exec",
+            "title": "仓储履约域 · 批量出库拆单回归执行",
+            "product_id": "prod-order",
+            "req_id": "REQ-2412",
+            "agent": "ui-exec-agent",
+            "model": "doubao-seed-1.6",
+            "status": "warning",
+            "status_label": "执行告警",
+            "cause": "ENV",
+            "dur_ms": 14900,
+            "day": d4,
+            "silent_alerts": 1,
+            "feishu_tags": [],
+            "stages": [
+                ("prepare_match", "前置准备 & 历史匹配", 0, 2200),
+                ("action_visual", "页面操作 & 视觉定位", 2200, 8600),
+                ("heal_diagnose", "自愈重试 & 根因排查", 10800, 2800),
+                ("report_sync", "报告产出 & 平台上报", 13600, 1300),
+            ],
+        },
+        {
+            "id": "AW-20261221-024",
+            "task_type": "manual_gen",
+            "title": "REQ-2415 大促阶梯满减 · 手工测试用例生成",
+            "product_id": "prod-mall",
+            "req_id": "REQ-2415",
+            "agent": "manual-case-gen-agent",
+            "model": "deepseek-v3",
+            "status": "delivered",
+            "status_label": "已交付",
+            "cause": "NONE",
+            "dur_ms": 16200,
+            "day": d3,
+            "manual_gen": (64, 57, 64),
+            "feishu_tags": ["REQ-2415"],
+            "stages": [
+                ("prepare_match", "前置准备 & 历史匹配", 0, 9800),
+                ("report_sync", "报告产出 & 平台上报", 9800, 6400),
+            ],
+        },
+        {
+            "id": "AW-20261221-019",
+            "task_type": "case_gen",
+            "title": "REQ-2412 仓储批量拆单 · 自动化用例生成",
+            "product_id": "prod-order",
+            "req_id": "REQ-2412",
+            "agent": "autocase-agent",
+            "model": "deepseek-v3",
+            "status": "gate_blocked",
+            "status_label": "闸门拦截",
+            "cause": "SCRIPT",
+            "dur_ms": 31800,
+            "day": d2,
+            "feishu_tags": ["REQ-2412"],
+            "stages": [
+                ("prepare_match", "前置准备 & 历史匹配", 0, 6200),
+                ("action_visual", "页面操作 & 视觉定位", 6200, 11800),
+                ("heal_diagnose", "自愈重试 & 根因排查", 18000, 12100),
+                ("report_sync", "报告产出 & 平台上报", 30100, 1700),
+            ],
+        },
+        {
+            "id": "AW-20261220-014",
+            "task_type": "case_exec",
+            "title": "CRM 商机流转 · 发版前冒烟与排查",
+            "product_id": "prod-crm",
+            "req_id": "REQ-2408",
+            "agent": "failure-diag-agent",
+            "model": "doubao-seed-1.6",
+            "status": "delivered",
+            "status_label": "已交付",
+            "cause": "PRODUCT",
+            "dur_ms": 9600,
+            "day": d1,
+            "feishu_bugs": 1,
+            "feishu_tags": ["标签: 自动化拦截 (已创建 1 单)"],
+            "stages": [
+                ("prepare_match", "前置准备 & 历史匹配", 0, 1400),
+                ("heal_diagnose", "自愈重试 & 根因排查", 1400, 6900),
+                ("report_sync", "报告产出 & 平台上报", 8300, 1300),
+            ],
+        },
+        {
+            "id": "AW-20261220-011",
+            "task_type": "manual_gen",
+            "title": "REQ-2409 客户公海回收规则 · 手工用例生成",
+            "product_id": "prod-crm",
+            "req_id": "REQ-2409",
+            "agent": "manual-case-gen-agent",
+            "model": "deepseek-v3",
+            "status": "delivered",
+            "status_label": "已交付",
+            "cause": "NONE",
+            "dur_ms": 13800,
+            "day": d0,
+            "manual_gen": (48, 44, 48),
+            "feishu_tags": ["REQ-2409"],
+            "stages": [
+                ("prepare_match", "前置准备 & 历史匹配", 0, 8400),
+                ("report_sync", "报告产出 & 平台上报", 8400, 5400),
+            ],
+        },
+    ]
+
+    for w in workitems_seed:
+        wid = w["id"]
+        facts.append(
+            FactIn(
+                kind="workitem",
+                object_id=wid,
+                version=1,
+                occurred_at=w["day"],
+                source="autowonder",
+                title=w["title"],
+                workitem_id=wid,
+                batch_id=f"batch-{wid}",
+                product_id=w["product_id"],
+                requirement_id=w["req_id"],
+                agent=w["agent"],
+                status=w["status"],
+                duration_ms=w["dur_ms"],
+                data={
+                    "task_type": w["task_type"],
+                    "state": w["status"],
+                    "status_label": w["status_label"],
+                    "model": w["model"],
+                    "env": "staging",
+                    "cause": w["cause"],
+                    "feishu_bugs_created": w.get("feishu_bugs", 0),
+                    "silent_alerts": w.get("silent_alerts", 0),
+                    "feishu_created_tags": w.get("feishu_tags", []),
+                },
+            )
+        )
+        facts.append(
+            FactIn(
+                kind="dispatch",
+                object_id=f"disp-{wid}-1",
+                version=1,
+                occurred_at=w["day"],
+                source="autowonder",
+                title=f"AgentOps 派发执行 {w['title']}",
+                workitem_id=wid,
+                dispatch_id=f"disp-{wid}-1",
+                product_id=w["product_id"],
+                agent=w["agent"],
+                status="SUCCEEDED",
+                duration_ms=w["dur_ms"],
+                data={"state": "SUCCEEDED", "role": "business"},
+            )
+        )
+        for sidx, (skey, slabel, start_ms, sdur) in enumerate(w["stages"]):
+            facts.append(
+                FactIn(
+                    kind="stage_span",
+                    object_id=f"stage:{wid}:{skey}:{sidx}",
+                    version=1,
+                    occurred_at=w["day"],
+                    source="autowonder",
+                    title=slabel,
+                    workitem_id=wid,
+                    product_id=w["product_id"],
+                    agent=w["agent"],
+                    stage=skey,
+                    duration_ms=sdur,
+                    data={"stage_key": skey, "stage_label": slabel, "start_ms": start_ms, "duration_ms": sdur},
+                )
+            )
+        if w.get("manual_gen"):
+            g_cnt, a_cnt, t_cnt = w["manual_gen"]
+            facts.append(
+                FactIn(
+                    kind="manual_gen_output",
+                    object_id=f"manual-gen-{wid}",
+                    version=1,
+                    occurred_at=w["day"],
+                    source="autowonder",
+                    title=f"手工用例评估产出：{g_cnt} 条（采纳 {a_cnt} 条）",
+                    workitem_id=wid,
+                    product_id=w["product_id"],
+                    requirement_id=w["req_id"],
+                    agent=w["agent"],
+                    data={"generated_cases": g_cnt, "adopted_cases": a_cnt, "traced_cases": t_cnt},
+                )
+            )
+        if w["cause"] != "NONE":
+            facts.append(
+                FactIn(
+                    kind="badcase",
+                    object_id=f"bc-{wid}",
+                    version=1,
+                    occurred_at=w["day"],
+                    source="autowonder",
+                    title=f"{w['title']} · {w['cause']} 归因分析",
+                    workitem_id=wid,
+                    product_id=w["product_id"],
+                    agent=w["agent"],
+                    data={
+                        "cause": w["cause"],
+                        "symptom": f"自动排查归因：{w['cause']}（工单 {wid}）",
+                        "state": "OPEN" if w["status"] != "delivered" else "RESOLVED",
+                    },
+                )
+            )
+
+    # 3. Case Generation Cases + R1/R2 + Dialogue Change for AW-20261222-041 / 035 / 019
+    case_ids_41 = [f"tc-41-{i:02d}" for i in range(1, 13)]
+    facts.append(
+        FactIn(
+            kind="scope",
+            object_id="scope-aw-041",
+            version=1,
+            occurred_at=d5,
+            source="autowonder",
+            title="REQ-2401 原始待自动化清单",
+            workitem_id="AW-20261222-041",
+            batch_id="batch-AW-20261222-041",
+            product_id="prod-mall",
+            requirement_id="REQ-2401",
+            agent="autocase-agent",
+            data={"complete": True, "case_ids": case_ids_41},
+        )
+    )
+    for idx, cid in enumerate(case_ids_41, start=1):
+        is_excl = idx == 12
+        r1_pass = idx <= 7
+        r2_pass = idx in (8, 9, 10)
+        is_merged = idx <= 9
+        facts.append(
+            FactIn(
+                kind="case",
+                object_id=cid,
+                version=1,
+                occurred_at=d5,
+                source="autowonder",
+                title=f"优惠券叠加结算场景 #{idx}",
+                workitem_id="AW-20261222-041",
+                batch_id="batch-AW-20261222-041",
+                product_id="prod-mall",
+                requirement_id="REQ-2401",
+                agent="autocase-agent",
+                data={
+                    "source_id": cid,
+                    "source_version": "v1",
+                    "scope": "OUT_OF_SCOPE" if is_excl else "IN_SCOPE",
+                    "required_tests": [] if is_excl else [{"test_id": f"auto-{cid}", "checkpoints": ["cp1"]}],
+                    "merged": is_merged,
+                    "branch": "master" if is_merged else "feat/r1",
+                    "delivery_confirmed": is_merged,
+                    "exemption_approved": idx == 10,
+                    "input_version": "v1",
+                },
+            )
+        )
+        if not is_excl:
+            facts.append(
+                FactIn(
+                    kind="attempt",
+                    object_id=f"att-r1-{cid}",
+                    version=1,
+                    occurred_at=d5,
+                    source="autowonder",
+                    title=f"R1 执行 {cid}",
+                    workitem_id="AW-20261222-041",
+                    batch_id="batch-AW-20261222-041",
+                    product_id="prod-mall",
+                    agent="autocase-agent",
+                    status="PASSED" if r1_pass else "FAILED",
+                    data={
+                        "test_id": f"auto-{cid}",
+                        "attempt_no": 1,
+                        "result": "PASSED" if r1_pass else "FAILED",
+                        "healed": idx in (6, 7),
+                        "links": [{"case_id": cid, "passed_checks": ["cp1"] if r1_pass else [], "input_version": "v1"}],
+                    },
+                )
+            )
+            if not r1_pass:
+                facts.append(
+                    FactIn(
+                        kind="problem",
+                        object_id=f"prob-{cid}",
+                        version=1,
+                        occurred_at=d5,
+                        source="autowonder",
+                        title=f"缺少优惠券造数配置 ({cid})",
+                        workitem_id="AW-20261222-041",
+                        product_id="prod-mall",
+                        agent="autocase-agent",
+                        data={"case_ids": [cid], "round": 1, "required": True, "validated": True, "validation_reason": "测试同学已回复造数接口"},
+                    )
+                )
+                facts.append(
+                    FactIn(
+                        kind="release",
+                        object_id=f"rel-{cid}",
+                        version=1,
+                        occurred_at=d6,
+                        source="autowonder",
+                        title=f"人工答复放行 {cid}",
+                        workitem_id="AW-20261222-041",
+                        product_id="prod-mall",
+                        agent="autocase-agent",
+                        data={"case_id": cid, "problem_ids": [f"prob-{cid}"], "confirmed": True, "input_version": "v2", "release_id": f"rel-{cid}"},
+                    )
+                )
+                facts.append(
+                    FactIn(
+                        kind="attempt",
+                        object_id=f"att-r2-{cid}",
+                        version=1,
+                        occurred_at=d6,
+                        source="autowonder",
+                        title=f"R2 执行 {cid}",
+                        workitem_id="AW-20261222-041",
+                        batch_id="batch-AW-20261222-041",
+                        product_id="prod-mall",
+                        agent="autocase-agent",
+                        status="PASSED" if r2_pass else "FAILED",
+                        data={
+                            "test_id": f"auto-{cid}",
+                            "attempt_no": 2,
+                            "result": "PASSED" if r2_pass else "FAILED",
+                            "links": [{"case_id": cid, "passed_checks": ["cp1"] if r2_pass else [], "input_version": "v2"}],
+                        },
+                    )
+                )
+        if is_merged:
+            facts.append(
+                FactIn(
+                    kind="delivery",
+                    object_id=f"dlv-{cid}",
+                    version=1,
+                    occurred_at=d6,
+                    source="autowonder",
+                    title=f"交付脚本 auto-{cid}",
+                    workitem_id="AW-20261222-041",
+                    product_id="prod-mall",
+                    agent="autocase-agent",
+                    data={
+                        "test_id": f"auto-{cid}",
+                        "case_ids": [cid],
+                        "branch": "master",
+                        "merged": True,
+                        "delivery_confirmed": True,
+                        "correct": True if idx <= 8 else None,
+                    },
+                )
+            )
+
+    facts.append(
+        FactIn(
+            kind="dialogue_change",
+            object_id="dlg-AW-20261222-041-1",
+            version=1,
+            occurred_at=d6,
+            source="autowonder",
+            title="测试同学补充优惠券造数接口并放行 3 条用例进入 R2",
+            workitem_id="AW-20261222-041",
+            product_id="prod-mall",
+            agent="autocase-agent",
+            data={
+                "summary": "测试同学在工单对话中补充优惠券造数参数，修改 tc-41-08/09/10 的测试数据并确认放行二轮",
+                "operator": "qa-lead",
+                "modified_cases": [
+                    {"case_id": "tc-41-08", "data_changes": ["coupon_threshold: 280 -> 300"]},
+                    {"case_id": "tc-41-09", "data_changes": ["account_seed: staging_vip_02"]},
+                    {"case_id": "tc-41-10", "data_changes": ["标记不可自动化豁免"]},
+                ],
+                "data_changes": ["补充造数接口 /api/test/coupon/grant"],
+            },
+        )
+    )
+
+    # 4. Execution attempts & alerts for case_exec workitems
+    for day_i, day_iso in enumerate(days):
+        for j in range(10):
+            passed = j < 9
+            wid_ref = "AW-20261222-039" if day_i >= 5 else ("AW-20261221-029" if day_i >= 3 else "AW-20261220-014")
+            facts.append(
+                FactIn(
+                    kind="attempt",
+                    object_id=f"att-exec-d{day_i}-{j}",
+                    version=1,
+                    occurred_at=day_iso,
+                    source="autowonder",
+                    title=f"核心交易回归用例 #{day_i}-{j}",
+                    workitem_id=wid_ref,
+                    product_id="prod-mall" if day_i % 2 == 0 else "prod-order",
+                    agent="ui-exec-agent",
+                    status="PASSED" if passed else "FAILED",
+                    data={
+                        "test_id": f"exec-suite-{j}",
+                        "attempt_no": 1,
+                        "result": "PASSED" if passed else "FAILED",
+                        "silent_alert": (j == 8 and day_i in (2, 4, 6)),
+                    },
+                )
+            )
+
+    for al_idx, (verdict, wid_ref, title_al) in enumerate(
+        [
+            ("TRUE", "AW-20261222-039", "满减叠加实付金额少扣 ¥30 断言失败"),
+            ("TRUE", "AW-20261222-039", "平台券门槛置灰状态未刷新"),
+            ("TRUE", "AW-20261220-014", "商机流转审批接口返回 E4031"),
+            ("FALSE", "AW-20261221-029", "仓储后台 503 环境抖动误报"),
+        ],
+        start=1,
+    ):
+        facts.append(
+            FactIn(
+                kind="alert",
+                object_id=f"alert-seed-{al_idx}",
+                version=1,
+                occurred_at=d6,
+                source="autowonder",
+                title=title_al,
+                workitem_id=wid_ref,
+                product_id="prod-mall",
+                agent="failure-diag-agent",
+                data={"alert_id": f"alert-seed-{al_idx}", "verdict": verdict, "channel": "UI"},
+            )
+        )
+
+    # 5. Daily Agent + 3 Real Models Calls (doubao-seed-1.6, deepseek-v3, qwen-vl-max; Business vs Evaluator separated!)
+    agent_call_profiles = [
+        ("ui-exec-agent", "business", "doubao-seed-1.6", 760, 320, 9.5, 2100000, 410000, 1060, "AW-20261222-039"),
+        ("autocase-agent", "business", "deepseek-v3", 1120, 510, 8.2, 1520000, 640000, 670, "AW-20261222-041"),
+        ("failure-diag-agent", "business", "qwen-vl-max", 1420, 640, 3.5, 910000, 220000, 350, "AW-20261220-014"),
+        ("manual-case-gen-agent", "business", "deepseek-v3", 980, 460, 2.1, 440000, 210000, 140, "AW-20261221-024"),
+        ("evaluator-judge-agent", "evaluator", "doubao-seed-1.6", 620, 280, 1.7, 420000, 140000, 235, "AW-20261222-041"),
+    ]
+    for day_i, day_iso in enumerate(days):
+        mult = 0.85 + 0.05 * ((day_i * 3) % 5)
+        for ag_k, role, model, dur_ms, ttft, cost_v, in_t, out_t, c_cnt, wi_ref in agent_call_profiles:
+            facts.append(
+                FactIn(
+                    kind="call",
+                    object_id=f"call-{ag_k}-d{day_i}",
+                    version=1,
+                    occurred_at=day_iso,
+                    source="autowonder",
+                    title=f"{ag_k} · {model}",
+                    workitem_id=wi_ref,
+                    product_id="prod-mall",
+                    agent=ag_k,
+                    duration_ms=int(dur_ms * mult),
+                    data={
+                        "role": role,
+                        "type": "model",
+                        "provider": "volcengine" if "doubao" in model else ("deepseek" if "deepseek" in model else "dashscope"),
+                        "request_id": f"req-{ag_k}-d{day_i}",
+                        "model": model,
+                        "call_count": int(c_cnt * mult),
+                        "input_tokens": int(in_t * mult),
+                        "output_tokens": int(out_t * mult),
+                        "cost": round(cost_v * mult, 4),
+                        "cost_source": "bill" if model != "qwen-vl-max" else "estimate",
+                        "price_version": "2026-q4",
+                        "ttft_ms": ttft,
+                        "outcome": "SUCCESS",
+                    },
+                )
+            )
+            facts.append(
+                FactIn(
+                    kind="call",
+                    object_id=f"tool-{ag_k}-d{day_i}",
+                    version=1,
+                    occurred_at=day_iso,
+                    source="autowonder",
+                    title=f"{ag_k} 工具调用",
+                    workitem_id=wi_ref,
+                    product_id="prod-mall",
+                    agent=ag_k,
+                    duration_ms=180,
+                    data={
+                        "role": role,
+                        "type": "tool",
+                        "tool_call_id": f"tc-{ag_k}-d{day_i}",
+                        "tool": "playwright_act" if ag_k == "ui-exec-agent" else "sls_log_query",
+                        "outcome": "SUCCESS",
+                    },
+                )
+            )
+
+    ingest_facts(db, project.id, facts)
+    publish_snapshot(db, project.id)
+
 SAMPLE_PRD_MD = """# 促销中心满减与优惠券叠加 PRD (v1.3)
 
 ## 1. 背景与目标
@@ -293,6 +959,7 @@ def seed_demo_data(db: Session) -> None:
     if existing_proj:
         existing_ver = db.scalar(select(Version).where(Version.project_id == existing_proj.id))
         _seed_sdk_telemetry_demo(db, existing_proj, existing_ver)
+        _seed_evaluation_observability_demo(db, existing_proj)
         return
 
     now = datetime.utcnow()
@@ -718,4 +1385,5 @@ def seed_demo_data(db: Session) -> None:
     )
     db.commit()
     _seed_sdk_telemetry_demo(db, project, version)
+    _seed_evaluation_observability_demo(db, project)
     recompute_project_metrics(db, project.id)

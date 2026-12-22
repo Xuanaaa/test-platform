@@ -591,7 +591,52 @@ def compute_business(
             )
 
     defect_complete = ledgers.get("defect")
-    if not bug_recall_members:
+    feishu_tag_facts = [f for f in facts if f.get("kind") == "feishu_tag_metric"]
+    if not bug_recall_members and feishu_tag_facts:
+        tot_tag_def = sum(int((f.get("data") or {}).get("total_process_defects") or 0) for f in feishu_tag_facts)
+        auto_tag_def = sum(int((f.get("data") or {}).get("auto_intercepted_defects") or 0) for f in feishu_tag_facts)
+        defect_sources["AUTO"] = auto_tag_def
+        defect_sources["MANUAL"] = max(0, tot_tag_def - auto_tag_def)
+        # Emit aggregate-backed metric without pulling raw Feishu defect rows into Process Records
+        tag_members = [
+            {
+                "kind": "feishu_tag_metric",
+                "object_id": f"{ff['object_id']}#auto#{i}",
+                "label": str(ff.get("title") or ff["object_id"]),
+                "passed": True,
+                "pending": False,
+                "status": "飞书标签聚合·自动化拦截",
+                "reason": "飞书项目按标签聚合统计（不回拉缺陷明细）",
+                "group": "自动化拦截",
+            }
+            for ff in feishu_tag_facts
+            for i in range(int((ff.get("data") or {}).get("auto_intercepted_defects") or 0))
+        ] + [
+            {
+                "kind": "feishu_tag_metric",
+                "object_id": f"{ff['object_id']}#other#{i}",
+                "label": str(ff.get("title") or ff["object_id"]),
+                "passed": False,
+                "pending": False,
+                "status": "飞书标签聚合·其他过程缺陷",
+                "reason": "飞书项目按标签聚合统计（不回拉缺陷明细）",
+                "group": "其他过程缺陷",
+            }
+            for ff in feishu_tag_facts
+            for i in range(
+                max(
+                    0,
+                    int((ff.get("data") or {}).get("total_process_defects") or 0)
+                    - int((ff.get("data") or {}).get("auto_intercepted_defects") or 0),
+                )
+            )
+        ]
+        metrics["bug_recall"] = {
+            "members": tag_members,
+            "status": "confirmed" if tot_tag_def > 0 else "na",
+            "reason": f"飞书按标签聚合统计：自动化拦截 {auto_tag_def} / 版本过程缺陷总数 {tot_tag_def}",
+        }
+    elif not bug_recall_members:
         if defect_complete is True:
             metrics["bug_recall"] = {
                 "members": [],

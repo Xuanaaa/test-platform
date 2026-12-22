@@ -58,6 +58,37 @@ FACT_KINDS: tuple[str, ...] = (
     "badcase",
     "call",
     "ledger",
+    "stage_span",
+    "feishu_tag_metric",
+    "manual_gen_output",
+    "dialogue_change",
+)
+
+WORKITEM_TASK_TYPES: tuple[str, ...] = (
+    "case_gen",
+    "case_exec",
+    "manual_gen",
+)
+
+WORKITEM_TASK_TYPE_LABELS: dict[str, str] = {
+    "case_gen": "用例生成任务",
+    "case_exec": "用例执行任务",
+    "manual_gen": "手工用例生成任务",
+}
+
+SIGNAL_TYPES: tuple[str, ...] = (
+    "metric_supplement",
+    "stage_timing",
+    "workitem_dialogue",
+    "platform_review",
+)
+
+ALLOWED_EVAL_STATES: tuple[str, ...] = (
+    "已评估",
+    "待复核",
+    "已人工确认",
+    "已修正归因",
+    "已标误判待重算",
 )
 
 ALLOWED_DRILLDOWN_TARGETS: tuple[str, ...] = (
@@ -78,6 +109,9 @@ ALLOWED_ANNOTATION_RULES: dict[tuple[str, str], str] = {
     ("case", "exempt"): "bool",
     ("alert", "verdict"): "verdict",
     ("defect", "recallable"): "bool",
+    ("workitem", "eval_state"): "eval_state",
+    ("workitem", "cause"): "cause",
+    ("workitem", "misjudged"): "bool",
 }
 
 DEFAULT_METRIC_DEFINITIONS: list[dict[str, Any]] = [
@@ -384,6 +418,11 @@ def validate_annotation_value(kind: str, field: str, value: Any) -> Any:
         if s not in ("TRUE", "FALSE", "PENDING"):
             raise ValueError(f"告警判定必须为 TRUE / FALSE / PENDING，收到: {value}")
         return s
+    if rule == "eval_state":
+        s = str(value or "").strip()
+        if s not in ALLOWED_EVAL_STATES:
+            raise ValueError(f"无效的工单评估状态: {value}")
+        return s
     raise ValueError(f"未知标注规则: {rule}")
 
 
@@ -514,9 +553,61 @@ class EvalJobCreateIn(BaseModel):
     @field_validator("mode")
     @classmethod
     def check_mode(cls, v: str) -> str:
-        if v not in ("scan", "collect", "recompute"):
-            raise ValueError("任务模式仅支持 scan / collect / recompute")
+        if v not in ("scan", "collect", "recompute", "evaluate_signals"):
+            raise ValueError("任务模式仅支持 scan / collect / recompute / evaluate_signals")
         return v
+
+
+class QualitySignalItemIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    signal_uid: str | None = Field(default=None, max_length=128)
+    signal_type: str = Field(..., min_length=1, max_length=40)
+    source: str = Field(default="external_api", max_length=64)
+    workitem_id: str = Field(default="", max_length=128)
+    target_kind: str = Field(default="workitem", max_length=32)
+    target_id: str = Field(default="", max_length=255)
+    occurred_at: str | None = None
+    operator: str = Field(default="system", max_length=100)
+    reason: str = Field(default="", max_length=1000)
+    evidence: list[str] = Field(default_factory=list)
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("signal_type")
+    @classmethod
+    def check_signal_type(cls, v: str) -> str:
+        s = (v or "").strip().lower()
+        if s not in SIGNAL_TYPES:
+            raise ValueError(f"不支持的质量信号类型: {v}，仅支持 {', '.join(SIGNAL_TYPES)}")
+        return s
+
+    @field_validator("evidence")
+    @classmethod
+    def check_evidence(cls, v: list[str]) -> list[str]:
+        return [sanitize_evidence_ref(item) for item in (v or [])]
+
+    @field_validator("payload")
+    @classmethod
+    def check_payload(cls, v: dict[str, Any]) -> dict[str, Any]:
+        return sanitize_fact_data(v)
+
+
+class QualitySignalIngestIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    project_id: str | None = None
+    project_key: str | None = None
+    eval_mode: str = Field(default="code")
+    auto_evaluate: bool = True
+    signals: list[QualitySignalItemIn] = Field(default_factory=list, min_length=1)
+
+    @field_validator("eval_mode")
+    @classmethod
+    def check_eval_mode(cls, v: str) -> str:
+        s = (v or "code").strip().lower()
+        if s not in ("code", "agent"):
+            raise ValueError("eval_mode 仅支持 code 或 agent")
+        return s
 
 
 class EvaluationIngestIn(BaseModel):

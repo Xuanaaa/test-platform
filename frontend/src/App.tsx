@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { ConfigProvider, Layout, Menu, Select, Typography } from 'antd'
+import { ConfigProvider, Layout, Menu, Segmented, Select, Space, Typography } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import {
   BarChartOutlined,
@@ -23,16 +23,19 @@ const { Header, Sider, Content } = Layout
 const PAGE_TITLES: Record<string, string> = {
   '/ui-cases': 'UI 自动化 · 仓库用例目录与可视化',
   '/ui-runs': 'UI 自动化 · 执行计划与报告',
-  '/dashboard': '质量度量 · UI 自动化质量大盘',
-  '/process-records': '质量度量 · 过程明细与归因标注',
+  '/dashboard': '效能观测 · 评估看板',
+  '/process-records': '效能观测 · 过程明细',
   '/settings': '项目配置 · 自动化仓库与环境变量',
 }
+
+export type TimeWindow = '24h' | '7d' | '30d' | '90d'
 
 const AppShell: React.FC = () => {
   const navigate = useNavigate()
   const location = useLocation()
   const [projects, setProjects] = useState<Project[]>([])
   const [projectId, setProjectId] = useState<string | undefined>()
+  const [timeRange, setTimeRange] = useState<TimeWindow>('7d')
 
   const loadProjects = async (selectId?: string) => {
     const list = await api.listProjects()
@@ -111,9 +114,9 @@ const AppShell: React.FC = () => {
             },
             {
               type: 'group',
-              label: '质量度量',
+              label: '效能观测',
               children: [
-                { key: '/dashboard', icon: <BarChartOutlined />, label: '质量大盘' },
+                { key: '/dashboard', icon: <BarChartOutlined />, label: '评估看板' },
                 { key: '/process-records', icon: <TableOutlined />, label: '过程明细' },
               ],
             },
@@ -142,17 +145,32 @@ const AppShell: React.FC = () => {
           }}
         >
           <Typography.Text strong style={{ fontSize: 15 }}>
-            {PAGE_TITLES[selectedKey] || 'QualityHub UI 自动化质量平台'}
+            {PAGE_TITLES[selectedKey] || 'QualityHub 效能观测平台'}
           </Typography.Text>
 
-          <Select
-            size="middle"
-            style={{ width: 200 }}
-            placeholder="切换项目空间"
-            value={projectId}
-            onChange={setProjectId}
-            options={projects.map((p) => ({ value: p.id, label: p.name }))}
-          />
+          <Space size={10} align="center">
+            {(selectedKey === '/dashboard' || selectedKey === '/process-records') && (
+              <Segmented
+                size="middle"
+                value={timeRange}
+                onChange={(v) => setTimeRange(v as TimeWindow)}
+                options={[
+                  { label: '24h', value: '24h' },
+                  { label: '7天', value: '7d' },
+                  { label: '30天', value: '30d' },
+                  { label: '90天', value: '90d' },
+                ]}
+              />
+            )}
+            <Select
+              size="middle"
+              style={{ width: 200 }}
+              placeholder="切换项目空间"
+              value={projectId}
+              onChange={setProjectId}
+              options={projects.map((p) => ({ value: p.id, label: p.name }))}
+            />
+          </Space>
         </Header>
 
         <Content
@@ -185,7 +203,7 @@ const AppShell: React.FC = () => {
             <Route path="/ui-runs/:runKey/report" element={<UiReportDetailPage />} />
             <Route
               path="/dashboard"
-              element={<DashboardPage projectId={projectId} />}
+              element={<DashboardPage projectId={projectId} timeRange={timeRange} />}
             />
             <Route
               path="/process-records"
@@ -193,6 +211,7 @@ const AppShell: React.FC = () => {
                 <ProcessRecordsPage
                   projectId={projectId}
                   projectKey={activeProject?.project_key}
+                  timeRange={timeRange}
                 />
               }
             />

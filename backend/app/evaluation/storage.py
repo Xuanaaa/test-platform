@@ -20,9 +20,15 @@ from app.evaluation.models import (
     EvalFactConflict,
     EvalJob,
     EvalMetricConfig,
+    EvalQualitySignal,
     EvalSnapshot,
     EvalSnapshotMember,
     EvalSnapshotView,
+)
+from app.evaluation.observability import (
+    build_flattened_workitems,
+    build_observability_payload,
+    build_workitem_detail_payload,
 )
 from app.evaluation.types import (
     COLLECTOR_VERSION,
@@ -856,6 +862,8 @@ def get_dashboard_payload(
     *,
     snapshot_id: str | None = None,
     filter_id: str | None = None,
+    window: str = "7d",
+    env: str | None = None,
 ) -> dict[str, Any]:
     pending_jobs = db.scalar(
         select(func.count(EvalJob.id)).where(
@@ -910,10 +918,36 @@ def get_dashboard_payload(
             ),
             "pending_jobs": int(pending_jobs),
             "latest_snapshot_id": None,
+            "observability": build_observability_payload(
+                [],
+                {},
+                {"generation": {}, "cases": {}},
+                {"execution": {}, "badcase": {}},
+                window=window,
+                env=env,
+            ),
         }
 
     view = get_or_build_snapshot_view(db, snap, raw_filters, filter_id_override=filter_id)
     latest_snap = get_latest_snapshot(db, project_id)
+
+    # Load frozen facts & annotations to build rich 6-dashboard observability projection
+    fact_ids = list(snap.frozen_fact_ids_json or [])
+    ann_ids = list(snap.frozen_annotation_ids_json or [])
+    fact_rows = db.scalars(select(EvalFact).where(EvalFact.id.in_(fact_ids))).all() if fact_ids else []
+    ann_rows = db.scalars(select(EvalAnnotation).where(EvalAnnotation.id.in_(ann_ids))).all() if ann_ids else []
+    fact_dicts = [fact_row_to_dict(r) for r in fact_rows]
+    active_ver_map = {(f["kind"], f["object_id"]): int(f["version"]) for f in fact_dicts}
+    reviews = _build_reviews_map(ann_rows, active_ver_map)
+    filtered_facts, _ = _apply_filters(fact_dicts, dict(view.filters_json or {}))
+    observability = build_observability_payload(
+        filtered_facts,
+        reviews,
+        {"generation": dict(view.generation_json or {}), "cases": dict(view.case_summaries_json or {})},
+        {"execution": dict(view.execution_json or {}), "badcase": dict(view.badcase_json or {})},
+        window=window,
+        env=env,
+    )
 
     # Apply latest display config (name/position/enabled/target) dynamically without changing frozen numbers!
     configs = {c.code: c for c in ensure_metric_configs(db, project_id)}
@@ -962,6 +996,167 @@ def get_dashboard_payload(
         "warnings": warnings,
         "pending_jobs": int(pending_jobs),
         "latest_snapshot_id": latest_snap.id if latest_snap else snap.id,
+        "observability": observability,
+    }
+
+
+def list_workitems_payload(
+    db: Session,
+    project_id: str,
+    *,
+    snapshot_id: str | None = None,
+    window: str | None = None,
+    task_type: str | None = None,
+    status: str | None = None,
+    cause: str | None = None,
+    agent: str | None = None,
+    model: str | None = None,
+    stage: str | None = None,
+    product_id: str | None = None,
+    env: str | None = None,
+    keyword: str | None = None,
+    page: int = 1,
+    page_size: int = 50,
+) -> dict[str, Any]:
+    snap = resolve_snapshot(db, project_id, snapshot_id)
+    latest_snap = get_latest_snapshot(db, project_id)
+    if snap is None:
+        return {
+            "snapshot_id": None,
+            "latest_snapshot_id": None,
+            "created_at": None,
+            "items": [],
+            "counts": {"all": 0, "case_gen": 0, "case_exec": 0, "manual_gen": 0},
+            "total": 0,
+            "page": page,
+            "page_size": page_size,
+        }
+    view = get_or_build_snapshot_view(db, snap, {})
+    fact_ids = list(snap.frozen_fact_ids_json or [])
+    ann_ids = list(snap.frozen_annotation_ids_json or [])
+    fact_rows = db.scalars(select(EvalFact).where(EvalFact.id.in_(fact_ids))).all() if fact_ids else []
+    ann_rows = db.scalars(select(EvalAnnotation).where(EvalAnnotation.id.in_(ann_ids))).all() if ann_ids else []
+    fact_dicts = [fact_row_to_dict(r) for r in fact_rows]
+    active_ver_map = {(f["kind"], f["object_id"]): int(f["version"]) for f in fact_dicts}
+    reviews = _build_reviews_map(ann_rows, active_ver_map)
+
+    proj = build_flattened_workitems(
+        fact_dicts,
+        reviews,
+        dict(view.case_summaries_json or {}),
+        window=window,
+        task_type=task_type,
+        status=status,
+        cause=cause,
+        agent=agent,
+        model=model,
+        stage=stage,
+        product_id=product_id,
+        env=env,
+        keyword=keyword,
+        page=page,
+        page_size=page_size,
+    )
+    return {
+        "snapshot_id": snap.id,
+        "latest_snapshot_id": latest_snap.id if latest_snap else snap.id,
+        "created_at": format_iso_utc(snap.created_at),
+        **proj,
+    }
+
+
+def get_workitem_detail_payload(
+    db: Session,
+    project_id: str,
+    workitem_id: str,
+    *,
+    snapshot_id: str | None = None,
+) -> dict[str, Any]:
+    snap = resolve_snapshot(db, project_id, snapshot_id)
+    if snap is None:
+        raise HTTPException(status_code=404, detail="当前项目暂无评测快照")
+    view = get_or_build_snapshot_view(db, snap, {})
+    fact_ids = list(snap.frozen_fact_ids_json or [])
+    ann_ids = list(snap.frozen_annotation_ids_json or [])
+    fact_rows = db.scalars(select(EvalFact).where(EvalFact.id.in_(fact_ids))).all() if fact_ids else []
+    ann_rows = db.scalars(select(EvalAnnotation).where(EvalAnnotation.id.in_(ann_ids))).all() if ann_ids else []
+    fact_dicts = [fact_row_to_dict(r) for r in fact_rows]
+    active_ver_map = {(f["kind"], f["object_id"]): int(f["version"]) for f in fact_dicts}
+    reviews = _build_reviews_map(ann_rows, active_ver_map)
+
+    sig_rows = db.scalars(
+        select(EvalQualitySignal)
+        .where(
+            EvalQualitySignal.project_id == project_id,
+            EvalQualitySignal.workitem_id == workitem_id,
+        )
+        .order_by(EvalQualitySignal.created_at.desc())
+        .limit(50)
+    ).all()
+    sig_dicts = [
+        {
+            "id": s.id,
+            "signal_type": s.signal_type,
+            "source": s.source,
+            "eval_mode": s.eval_mode,
+            "status": s.status,
+            "operator": s.operator,
+            "payload": dict(s.payload_json or {}),
+            "result": dict(s.result_json or {}),
+            "created_at": format_iso_utc(s.created_at),
+            "evaluated_at": format_iso_utc(s.evaluated_at),
+        }
+        for s in sig_rows
+    ]
+
+    detail = build_workitem_detail_payload(
+        workitem_id,
+        fact_dicts,
+        reviews,
+        dict(view.case_summaries_json or {}),
+        [annotation_row_to_dict(a) for a in ann_rows],
+        sig_dicts,
+    )
+    if detail is None:
+        raise HTTPException(status_code=404, detail=f"未找到 AgentOps 工单：{workitem_id}")
+    return {
+        "snapshot_id": snap.id,
+        "created_at": format_iso_utc(snap.created_at),
+        **detail,
+    }
+
+
+def get_perf_stages_payload(
+    db: Session,
+    project_id: str,
+    *,
+    window: str = "7d",
+    agent: str | None = None,
+    env: str | None = None,
+    snapshot_id: str | None = None,
+) -> dict[str, Any]:
+    dash = get_dashboard_payload(
+        db,
+        project_id,
+        {"agent": agent} if agent and agent != "all" else None,
+        snapshot_id=snapshot_id,
+        window=window,
+        env=env,
+    )
+    obs = dash.get("observability") or {}
+    perf = obs.get("perf") or {}
+    return {
+        "project_id": project_id,
+        "snapshot_id": dash.get("snapshot_id"),
+        "window": window,
+        "dates": obs.get("dates") or [],
+        "date_labels": obs.get("date_labels") or [],
+        "stages": perf.get("stages") or [],
+        "schema_contract": {
+            "endpoint": "GET /api/v1/evaluations/perf/stages",
+            "ingest_endpoint": "POST /api/v1/evaluations/signals/ingest (signal_type='stage_timing')",
+            "stage_fields": ["stage_key", "stage_label", "p50_ms", "p95_ms", "share", "daily_sec", "drill_filter"],
+        },
     }
 
 

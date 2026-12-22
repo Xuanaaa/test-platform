@@ -22,6 +22,7 @@ import { shouldUseLegacyProcessView } from '../components/evaluationView'
 interface Props {
   projectId?: string
   projectKey?: string
+  timeRange?: '24h' | '7d' | '30d' | '90d'
 }
 
 const STAGE_LABEL: Record<string, string> = {
@@ -43,7 +44,7 @@ const VERDICT_META: Record<string, { label: string; color: string }> = {
   PENDING: { label: '待人工确认', color: 'orange' },
 }
 
-export const ProcessRecordsPage: React.FC<Props> = ({ projectId }) => {
+export const ProcessRecordsPage: React.FC<Props> = ({ projectId, timeRange = '7d' }) => {
   const [searchParams, setSearchParams] = useSearchParams()
   const activeView = shouldUseLegacyProcessView(searchParams) ? 'legacy' : 'evaluation'
   const [items, setItems] = useState<any[]>([])
@@ -94,33 +95,7 @@ export const ProcessRecordsPage: React.FC<Props> = ({ projectId }) => {
   }, [projectId, searchParams.toString(), activeView])
 
   if (activeView === 'evaluation') {
-    return (
-      <div>
-        <div
-          style={{
-            marginBottom: 14,
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 10,
-          }}
-        >
-          <Segmented
-            value={activeView}
-            onChange={switchView}
-            options={[
-              { label: '自动化效果评测', value: 'evaluation' },
-              { label: '原有记录', value: 'legacy' },
-            ]}
-          />
-          <Typography.Text type="secondary" style={{ fontSize: 12.5 }}>
-            支持指标分子/分母下钻、对象证据时间线、人工复核改判及托管评测任务管理
-          </Typography.Text>
-        </div>
-        <EvaluationProcessView projectId={projectId} />
-      </div>
-    )
+    return <EvaluationProcessView projectId={projectId} timeRange={timeRange} />
   }
 
   const activeEntries = Object.entries(filters).filter(([, v]) => Boolean(v))

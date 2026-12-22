@@ -995,3 +995,395 @@ def test_security_sanitization_and_definitions_config(client: TestClient):
         json={"items": [{**defs[0], "code": "custom_exec_formula"}]},
     )
     assert bad_code.status_code == 400
+
+
+def test_unified_signals_ingest_supplement_review_and_agent_mode(client: TestClient):
+    """
+    End-to-end verification of the unified quality table & signal ingestion pipeline:
+    1. Missing/supplementary metrics (Feishu tag-aggregate recall, manual adoption, custom execution stages)
+       all go through POST /api/v1/evaluations/signals/ingest and update dashboard immediately.
+    2. Workitem dialogue changes automatically derive case facts & update generation metrics.
+    3. Platform UI review/tagging writes through the EXACT SAME endpoint into tp_eval_quality_signal,
+       overrides workitem eval_state + linked badcase attribution, and triggers recomputation.
+    4. eval_mode='agent' queues signals as dispatched_to_agent for Agent evaluator polling & execution.
+    5. Idempotency & forbidden secret key rejections work as expected.
+    """
+    pid = _create_isolated_project(client, "eval-unified-signals", "统一质量信号与自动评估项目")
+
+    # Seed one base workitem + badcase + case
+    base_ingest = client.post(
+        "/api/v1/ingest/evaluations",
+        json={
+            "project_id": pid,
+            "facts": [
+                {
+                    "kind": "workitem",
+                    "object_id": "AW-SIG-001",
+                    "version": 1,
+                    "occurred_at": "2026-12-20T10:00:00Z",
+                    "workitem_id": "AW-SIG-001",
+                    "product_id": "prod-mall",
+                    "agent": "autocase-agent",
+                    "title": "REQ-3001 订单促销叠加 · 自动化用例生成",
+                    "status": "waiting",
+                    "duration_ms": 22000,
+                    "data": {"task_type": "case_gen", "state": "waiting", "cause": "DATA"},
+                },
+                {
+                    "kind": "scope",
+                    "object_id": "scope-sig-001",
+                    "version": 1,
+                    "occurred_at": "2026-12-20T10:00:00Z",
+                    "workitem_id": "AW-SIG-001",
+                    "batch_id": "b-sig-1",
+                    "data": {"complete": True, "case_ids": ["tc-s1", "tc-s2"]},
+                },
+                {
+                    "kind": "case",
+                    "object_id": "tc-s1",
+                    "version": 1,
+                    "occurred_at": "2026-12-20T10:00:00Z",
+                    "workitem_id": "AW-SIG-001",
+                    "batch_id": "b-sig-1",
+                    "data": {"source_id": "tc-s1", "scope": "IN_SCOPE", "merged": True, "branch": "master", "delivery_confirmed": True},
+                },
+                {
+                    "kind": "case",
+                    "object_id": "tc-s2",
+                    "version": 1,
+                    "occurred_at": "2026-12-20T10:00:00Z",
+                    "workitem_id": "AW-SIG-001",
+                    "batch_id": "b-sig-1",
+                    "data": {"source_id": "tc-s2", "scope": "IN_SCOPE", "merged": False},
+                },
+                {
+                    "kind": "badcase",
+                    "object_id": "bc-sig-001",
+                    "version": 1,
+                    "occurred_at": "2026-12-20T10:15:00Z",
+                    "workitem_id": "AW-SIG-001",
+                    "data": {"case_id": "tc-s2", "cause": "DATA", "symptom": "缺少测试券数据"},
+                },
+            ],
+        },
+    )
+    assert base_ingest.status_code == 200
+
+    # 1. Unified ingest: Feishu tag-aggregate recall + manual adoption + custom stage + workitem dialogue
+    sig_res = client.post(
+        "/api/v1/evaluations/signals/ingest",
+        json={
+            "project_id": pid,
+            "eval_mode": "code",
+            "auto_evaluate": True,
+            "signals": [
+                {
+                    "signal_uid": "sig-fs-tag-1",
+                    "signal_type": "metric_supplement",
+                    "source": "feishu_tag_sync",
+                    "operator": "qa-lead",
+                    "payload": {
+                        "metric_type": "feishu_tag_recall",
+                        "product_id": "prod-mall",
+                        "product_name": "商城交易中心",
+                        "version_name": "v2.5.0",
+                        "total_process_defects": 20,
+                        "auto_intercepted_defects": 8,
+                    },
+                },
+                {
+                    "signal_uid": "sig-manual-1",
+                    "signal_type": "metric_supplement",
+                    "source": "manual_supplement",
+                    "workitem_id": "AW-MANUAL-002",
+                    "operator": "qa-lead",
+                    "payload": {
+                        "metric_type": "manual_gen_adoption",
+                        "product_id": "prod-mall",
+                        "generated_cases": 50,
+                        "adopted_cases": 45,
+                        "traced_cases": 50,
+                    },
+                },
+                {
+                    "signal_uid": "sig-stage-1",
+                    "signal_type": "stage_timing",
+                    "source": "company_runner",
+                    "workitem_id": "AW-SIG-001",
+                    "payload": {
+                        "agent": "autocase-agent",
+                        "stages": [
+                            {"stage_key": "corp_env_prepare", "stage_label": "公司集群环境准备", "start_ms": 0, "duration_ms": 8400},
+                            {"stage_key": "corp_visual_exec", "stage_label": "视觉脚本执行", "start_ms": 8400, "duration_ms": 13600},
+                        ],
+                    },
+                },
+                {
+                    "signal_uid": "sig-dlg-1",
+                    "signal_type": "workitem_dialogue",
+                    "source": "agentops_dialogue",
+                    "workitem_id": "AW-SIG-001",
+                    "operator": "qa-tester",
+                    "payload": {
+                        "summary": "用户在工单回复中修改 tc-s2 满减门槛参数并确认合入 master",
+                        "modified_cases": [
+                            {"case_id": "tc-s2", "merged": True, "data_changes": ["threshold: 200 -> 280"]}
+                        ],
+                    },
+                },
+            ],
+        },
+    )
+    assert sig_res.status_code == 200, sig_res.text
+    sbody = sig_res.json()
+    assert sbody["accepted"] == 4
+    assert sbody["evaluated"] == 4
+    assert sbody["snapshot_id"]
+
+    # Idempotency check on duplicate signal_uid
+    dup_res = client.post(
+        "/api/v1/evaluations/signals/ingest",
+        json={
+            "project_id": pid,
+            "signals": [
+                {
+                    "signal_uid": "sig-fs-tag-1",
+                    "signal_type": "metric_supplement",
+                    "payload": {"metric_type": "feishu_tag_recall", "total_process_defects": 20, "auto_intercepted_defects": 8},
+                }
+            ],
+        },
+    )
+    assert dup_res.status_code == 200
+    assert dup_res.json()["skipped_duplicate"] == 1
+
+    # Verify dashboard reflects all 4 signals automatically
+    dash = client.get("/api/v1/evaluations/dashboard", params={"project_id": pid}).json()
+    obs = dash["observability"]
+    assert obs["biz_outcomes"]["defect_recall_rate"] == 40.0
+    assert obs["biz_outcomes"]["feishu_tag_summary"]["auto_intercepted_defects"] == 8
+    assert obs["biz_outcomes"]["feishu_tag_summary"]["total_process_defects"] == 20
+    assert obs["biz_outcomes"]["manual_case_adoption_rate"] == 90.0
+    # Dialogue updated tc-s2 merged=True -> conversion & merged_rate now 2/2 = 100%!
+    assert dash["generation"]["merged"] == 2
+
+    # Verify dynamic pluggable stage endpoint returns company custom stage_keys
+    stages_res = client.get("/api/v1/evaluations/perf/stages", params={"project_id": pid}).json()
+    stage_keys = [s["stage_key"] for s in stages_res["stages"]]
+    assert "corp_env_prepare" in stage_keys
+    assert "corp_visual_exec" in stage_keys
+
+    # Verify Process Records returns ONLY flattened AgentOps workitems (NO Feishu defect rows!)
+    wi_list = client.get("/api/v1/evaluations/workitems", params={"project_id": pid}).json()
+    wi_ids = [w["workitem_id"] for w in wi_list["items"]]
+    assert "AW-SIG-001" in wi_ids
+    assert "AW-MANUAL-002" in wi_ids
+    assert wi_list["counts"]["case_gen"] >= 1
+    assert wi_list["counts"]["manual_gen"] >= 1
+
+    # 2. Platform UI review/tagging via the EXACT SAME unified endpoint
+    rev_res = client.post(
+        "/api/v1/evaluations/signals/ingest",
+        json={
+            "project_id": pid,
+            "eval_mode": "code",
+            "auto_evaluate": True,
+            "signals": [
+                {
+                    "signal_type": "platform_review",
+                    "source": "platform_ui",
+                    "workitem_id": "AW-SIG-001",
+                    "target_kind": "workitem",
+                    "target_id": "AW-SIG-001",
+                    "operator": "qa-reviewer",
+                    "reason": "复核后确认为产品缺陷而非测试数据问题",
+                    "payload": {"eval_state": "已修正归因", "cause": "PRODUCT"},
+                }
+            ],
+        },
+    )
+    assert rev_res.status_code == 200, rev_res.text
+    assert rev_res.json()["evaluated"] == 1
+
+    # Verify workitem detail drawer reflects updated eval_state, cause override, dialogue changes, and waterfall spans
+    wi_detail = client.get("/api/v1/evaluations/workitems/AW-SIG-001", params={"project_id": pid}).json()
+    assert wi_detail["workitem"]["eval_state"] == "已修正归因"
+    assert wi_detail["workitem"]["cause"] == "PRODUCT"
+    assert len(wi_detail["dialogue_changes"]) == 1
+    assert len(wi_detail["spans"]) == 2
+    assert len(wi_detail["quality_signals"]) >= 2
+
+    # Dashboard Badcase breakdown should also reflect PRODUCT override immediately!
+    dash2 = client.get("/api/v1/evaluations/dashboard", params={"project_id": pid}).json()
+    assert dash2["badcase"]["causes"].get("PRODUCT", 0) >= 1
+    assert dash2["badcase"]["causes"].get("DATA", 0) == 0
+
+    # 3. Agent evaluation mode queues in quality table and can be polled & evaluated
+    agent_sig = client.post(
+        "/api/v1/evaluations/signals/ingest",
+        json={
+            "project_id": pid,
+            "eval_mode": "agent",
+            "auto_evaluate": True,
+            "signals": [
+                {
+                    "signal_type": "platform_review",
+                    "source": "platform_ui",
+                    "workitem_id": "AW-SIG-001",
+                    "target_kind": "workitem",
+                    "target_id": "AW-SIG-001",
+                    "operator": "qa-lead",
+                    "payload": {"eval_state": "已人工确认"},
+                }
+            ],
+        },
+    )
+    assert agent_sig.status_code == 200
+    assert agent_sig.json()["signals"][0]["status"] == "dispatched_to_agent"
+
+    pending_list = client.get(
+        "/api/v1/evaluations/signals",
+        params={"project_id": pid, "status": "dispatched_to_agent"},
+    ).json()
+    assert pending_list["total"] == 1
+
+    eval_trigger = client.post(
+        "/api/v1/evaluations/signals/evaluate",
+        params={"project_id": pid},
+        json={"eval_mode": "agent"},
+    )
+    assert eval_trigger.status_code == 200
+    assert eval_trigger.json()["evaluated"] == 1
+
+    wi_detail2 = client.get("/api/v1/evaluations/workitems/AW-SIG-001", params={"project_id": pid}).json()
+    assert wi_detail2["workitem"]["eval_state"] == "已人工确认"
+
+    # 4. Security negative test: forbid secret keys in quality signal payload
+    bad_sig = client.post(
+        "/api/v1/evaluations/signals/ingest",
+        json={
+            "project_id": pid,
+            "signals": [
+                {
+                    "signal_type": "metric_supplement",
+                    "payload": {"api_key": "sk-secret-123"},
+                }
+            ],
+        },
+    )
+    assert bad_sig.status_code == 422
+
+
+def test_autowonder_extractor_auto_evaluates_user_dialogue_and_stages(client: TestClient):
+    """AutoWonder read-only extractor automatically parses user dialogue replies, stages, and manual outputs."""
+    pid = _create_isolated_project(client, "eval-aw-dialogue", "AutoWonder工单对话自动评估")
+
+    class DialogueAutoWonderClient:
+        def list_workitems(self, **_kwargs):
+            return {"items": [{"workitem_id": "AW-DLG-99"}], "next_cursor": ""}
+
+        def get_workitem(self, workitem_id: str):
+            return {
+                "workitem_id": workitem_id,
+                "title": "REQ-999 结算页优惠券 · 自动化用例生成",
+                "task_type": "case_gen",
+                "state": "delivered",
+                "product_id": "prod-mall",
+                "agent": "autocase-agent",
+                "duration_ms": 18000,
+                "started_at": "2026-12-21T09:00:00Z",
+                "feishu_created_tags": ["REQ-999"],
+                "stages": [
+                    {"stage_key": "match_repo", "stage_label": "历史脚本匹配", "start_ms": 0, "duration_ms": 6000},
+                    {"stage_key": "gen_exec", "stage_label": "脚本生成与运行", "start_ms": 6000, "duration_ms": 12000},
+                ],
+            }
+
+        def get_delivery_recovery(self, workitem_id: str):
+            return {"dispatches": [{"dispatch_id": "d-99", "state": "SUCCEEDED", "started_at": "2026-12-21T09:01:00Z"}]}
+
+        def list_workitem_documents(self, workitem_id: str):
+            return [
+                {
+                    "id": "doc-scope-99",
+                    "type": "scope_snapshot",
+                    "created_at": "2026-12-21T09:00:00Z",
+                    "content": {
+                        "complete": True,
+                        "cases": [{"id": "tc-99-1", "title": "边界满减用例", "scope": "IN_SCOPE"}],
+                    },
+                }
+            ]
+
+        def list_workitem_comments(self, workitem_id: str):
+            return [
+                {
+                    "id": "cmt-user-1",
+                    "type": "user_reply",
+                    "author": "qa-owner",
+                    "created_at": "2026-12-21T09:10:00Z",
+                    "summary": "已修改 tc-99-1 满减金额并确认合入 master",
+                    "modified_cases": [
+                        {
+                            "case_id": "tc-99-1",
+                            "merged": True,
+                            "delivery_confirmed": True,
+                            "branch": "master",
+                            "data_changes": ["amount: 100 -> 300"],
+                        }
+                    ],
+                }
+            ]
+
+        def get_dispatch_activities(self, dispatch_id: str):
+            return []
+
+        def get_dispatch_runtime_trace(self, dispatch_id: str):
+            return {"turns": []}
+
+        def get_dispatch_turn(self, dispatch_id: str, turn_id: str):
+            return {}
+
+        def get_dispatch_observation(self, dispatch_id: str, observation_id: str):
+            return {}
+
+    with SessionLocal() as db:
+        job = create_eval_job(db, project_id=pid, mode="collect", workitem_id="AW-DLG-99")
+        done = execute_job(
+            db,
+            job.id,
+            autowonder_client=DialogueAutoWonderClient(),
+            feishu_connector=FeishuProjectConnector(base_url="", space_key=""),
+        )
+        assert done.status == "succeeded"
+
+    dash = client.get("/api/v1/evaluations/dashboard", params={"project_id": pid}).json()
+    assert dash["generation"]["merged"] == 1
+    assert len(dash["observability"]["perf"]["stages"]) == 2
+    detail = client.get("/api/v1/evaluations/workitems/AW-DLG-99", params={"project_id": pid}).json()
+    assert len(detail["dialogue_changes"]) == 1
+    assert detail["workitem"]["feishu_created_tags"] == ["REQ-999"]
+
+
+def test_seeded_demo_project_observability_and_workitems_ready(client: TestClient):
+    """Default mall-trade demo project starts with complete 6-dashboard observability + 8 AgentOps workitems."""
+    projects = client.get("/api/v1/projects").json()
+    mall = next(p for p in projects if p["project_key"] == "mall-trade")
+
+    dash = client.get("/api/v1/evaluations/dashboard", params={"project_id": mall["id"], "window": "7d"}).json()
+    obs = dash["observability"]
+    assert obs["perf"]["p95_ms"] is not None
+    assert len(obs["perf"]["stages"]) == 4
+    assert len(obs["perf"]["by_model"]) == 3
+    assert obs["cost"]["business_cost"] > 0
+    assert obs["cost"]["evaluator_cost"] > 0
+    assert obs["biz_outcomes"]["feishu_tag_summary"]["total_process_defects"] == 42
+    assert obs["biz_outcomes"]["feishu_tag_summary"]["auto_intercepted_defects"] == 15
+    assert obs["biz_outcomes"]["manual_case_adoption_rate"] > 80
+
+    wi_res = client.get("/api/v1/evaluations/workitems", params={"project_id": mall["id"]}).json()
+    assert wi_res["counts"]["all"] == 8
+    assert wi_res["counts"]["case_gen"] == 3
+    assert wi_res["counts"]["case_exec"] == 3
+    assert wi_res["counts"]["manual_gen"] == 2
+

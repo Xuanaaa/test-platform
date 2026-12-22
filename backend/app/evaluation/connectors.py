@@ -220,6 +220,59 @@ class FeishuProjectConnector:
     def configured(self) -> bool:
         return bool(self.base_url and self.space_key)
 
+    def fetch_tag_aggregate_metrics(
+        self,
+        *,
+        project_id: str,
+        cutoff_iso: str,
+        tag_name: str = "自动化拦截",
+    ) -> list[FactIn]:
+        """
+        Preferred Feishu Project integration: query ONLY aggregate defect counts by tag
+        (total process defects vs automation-intercepted tag count).
+        QualityHub does NOT pull individual Feishu defect rows into Process Records.
+        """
+        if not self.configured:
+            return []
+        headers = {"Accept": "application/json"}
+        if self._token:
+            headers["Authorization"] = f"Bearer {self._token}"
+        with httpx.Client(timeout=20.0) as client:
+            resp = client.get(
+                f"{self.base_url}/spaces/{self.space_key}/metrics/defect-tags",
+                params={"project_id": project_id, "tag": tag_name, "cutoff": cutoff_iso},
+                headers=headers,
+            )
+            resp.raise_for_status()
+            payload = resp.json()
+        buckets = payload.get("items") or ([payload] if "total_process_defects" in payload else [])
+        facts: list[FactIn] = []
+        for idx, b in enumerate(buckets):
+            prod_id = str(b.get("product_id") or "")
+            ver_name = str(b.get("version_name") or b.get("iteration") or "current")
+            oid = f"feishu-tag:{prod_id or self.space_key}:{ver_name}:{idx}"
+            facts.append(
+                FactIn(
+                    kind="feishu_tag_metric",
+                    object_id=oid,
+                    version=int(b.get("version") or 1),
+                    occurred_at=str(b.get("updated_at") or cutoff_iso),
+                    source="feishu_project",
+                    title=f"{b.get('product_name') or prod_id or '飞书空间'} · 标签聚合统计"[:300],
+                    product_id=prod_id,
+                    iteration=ver_name,
+                    data={
+                        "product_name": str(b.get("product_name") or prod_id or "默认产品线"),
+                        "version_name": ver_name,
+                        "tag_name": str(b.get("tag_name") or tag_name),
+                        "total_process_defects": max(0, int(b.get("total_process_defects") or 0)),
+                        "auto_intercepted_defects": max(0, int(b.get("auto_intercepted_defects") or 0)),
+                        "gap": str(b.get("gap") or ""),
+                    },
+                )
+            )
+        return facts
+
     def fetch_process_defects(self, *, project_id: str, cutoff_iso: str) -> list[FactIn]:
         """
         Hook for future Feishu Project bug synchronization.
@@ -359,6 +412,15 @@ def extract_facts_from_autowonder_workitem(
     agent_name = str(wi.get("agent") or "automation-digital-human")
     agent_ver = str(wi.get("agent_version") or "")
     scene = str(wi.get("scene") or "case2autocase")
+    raw_task_type = str(wi.get("task_type") or "").strip().lower()
+    if raw_task_type in ("case_gen", "case_exec", "manual_gen"):
+        task_type = raw_task_type
+    elif "manual" in scene.lower() or "手工" in str(wi.get("title") or ""):
+        task_type = "manual_gen"
+    elif "exec" in scene.lower() or "regression" in scene.lower() or "回归" in str(wi.get("title") or ""):
+        task_type = "case_exec"
+    else:
+        task_type = "case_gen"
     wi_url = str(wi.get("url") or "")
     wi_occ = str(wi.get("started_at") or wi.get("created_at") or now_iso)
 
@@ -383,18 +445,46 @@ def extract_facts_from_autowonder_workitem(
             source="autowonder",
             title=str(wi.get("title") or workitem_id)[:300],
             status=str(wi.get("state") or "UNKNOWN"),
+            duration_ms=wi.get("duration_ms"),
             evidence=[wi_url] if wi_url else [],
             data={
                 "scene": scene,
+                "task_type": task_type,
                 "url": wi_url,
                 "state": str(wi.get("state") or "UNKNOWN"),
                 "started_at": wi.get("started_at"),
                 "finished_at": wi.get("finished_at"),
-                "role": "business",
+                "role": str(wi.get("role") or "business"),
+                "feishu_created_tags": list(wi.get("feishu_created_tags") or []),
             },
             **common_dims,
         )
     ]
+
+    # Pluggable execution stages attached directly on workitem (optional)
+    for sidx, st in enumerate(wi.get("stages") or []):
+        if isinstance(st, dict) and st.get("stage_key") and st.get("duration_ms") is not None:
+            facts.append(
+                FactIn(
+                    kind="stage_span",
+                    object_id=f"stage:{workitem_id}:{st['stage_key']}:{sidx}",
+                    version=1,
+                    occurred_at=str(st.get("occurred_at") or wi_occ),
+                    source="autowonder",
+                    title=str(st.get("stage_label") or st["stage_key"])[:300],
+                    stage=str(st["stage_key"]),
+                    status=str(st.get("status") or "SUCCEEDED"),
+                    duration_ms=max(0, int(st["duration_ms"])),
+                    data={
+                        "stage_key": str(st["stage_key"]),
+                        "stage_label": str(st.get("stage_label") or st["stage_key"]),
+                        "start_ms": max(0, int(st.get("start_ms") or 0)),
+                        "duration_ms": max(0, int(st["duration_ms"])),
+                        "model": str(st.get("model") or ""),
+                    },
+                    **common_dims,
+                )
+            )
 
     recovery = client.get_delivery_recovery(workitem_id) or {}
     dispatches = recovery.get("dispatches") or []
@@ -543,6 +633,47 @@ def extract_facts_from_autowonder_workitem(
                         **common_dims,
                     )
                 )
+        elif dtype in ("manual_gen_output", "manual_cases"):
+            facts.append(
+                FactIn(
+                    kind="manual_gen_output",
+                    object_id=str(doc.get("id") or f"manual-gen-{workitem_id}"),
+                    version=int(doc.get("version") or 1),
+                    occurred_at=doc_occ,
+                    source="autowonder",
+                    title=str(doc.get("title") or f"手工用例生成 {workitem_id}")[:300],
+                    evidence=doc_ev,
+                    data={
+                        "generated_cases": max(0, int(content.get("generated_cases") or 0)),
+                        "adopted_cases": max(0, int(content.get("adopted_cases") or 0)),
+                        "traced_cases": max(0, int(content.get("traced_cases") or 0)),
+                    },
+                    **common_dims,
+                )
+            )
+        elif dtype in ("stage_timings", "stages"):
+            for sidx, st in enumerate(content.get("stages") or []):
+                if isinstance(st, dict) and st.get("stage_key") and st.get("duration_ms") is not None:
+                    facts.append(
+                        FactIn(
+                            kind="stage_span",
+                            object_id=f"stage:{workitem_id}:{st['stage_key']}:{sidx}",
+                            version=1,
+                            occurred_at=str(st.get("occurred_at") or doc_occ),
+                            source="autowonder",
+                            title=str(st.get("stage_label") or st["stage_key"])[:300],
+                            stage=str(st["stage_key"]),
+                            duration_ms=max(0, int(st["duration_ms"])),
+                            data={
+                                "stage_key": str(st["stage_key"]),
+                                "stage_label": str(st.get("stage_label") or st["stage_key"]),
+                                "start_ms": max(0, int(st.get("start_ms") or 0)),
+                                "duration_ms": max(0, int(st["duration_ms"])),
+                                "model": str(st.get("model") or ""),
+                            },
+                            **common_dims,
+                        )
+                    )
         elif dtype == "usage":
             has_structured_calls = True
             for citem in content.get("calls") or []:
@@ -627,6 +758,97 @@ def extract_facts_from_autowonder_workitem(
                     **common_dims,
                 )
             )
+        elif ctype in ("user_reply", "dialogue", "case_modification", "review_feedback") or cmt.get("modified_cases"):
+            # Automated extraction of user dialogue replies (which cases changed & what data was modified)
+            mod_cases = list(cmt.get("modified_cases") or [])
+            data_changes = list(cmt.get("data_changes") or [])
+            summary_txt = str(cmt.get("summary") or cmt.get("body") or "工单用户回复变更")[:300]
+            facts.append(
+                FactIn(
+                    kind="dialogue_change",
+                    object_id=f"dlg:{workitem_id}:{cmt_id or len(facts)}",
+                    version=int(cmt.get("version") or 1),
+                    occurred_at=cmt_occ,
+                    source="autowonder",
+                    title=summary_txt,
+                    evidence=[cmt_ref] if cmt_ref else [],
+                    data={
+                        "summary": summary_txt,
+                        "modified_cases": mod_cases,
+                        "data_changes": data_changes,
+                        "operator": str(cmt.get("author") or "用户"),
+                    },
+                    **common_dims,
+                )
+            )
+            for mc in mod_cases:
+                if not isinstance(mc, dict) or not mc.get("case_id"):
+                    continue
+                mc_cid = str(mc["case_id"])
+                if mc.get("validated_problem_id"):
+                    pid_prob = str(mc["validated_problem_id"])
+                    rel_id = str(mc.get("release_id") or f"rel-{workitem_id}-{mc_cid}")
+                    facts.append(
+                        FactIn(
+                            kind="problem",
+                            object_id=pid_prob,
+                            version=int(mc.get("problem_version") or 2),
+                            occurred_at=cmt_occ,
+                            source="autowonder",
+                            title=f"对话回复已校验问题 {pid_prob}"[:300],
+                            evidence=[cmt_ref] if cmt_ref else [],
+                            data={
+                                "case_ids": [mc_cid],
+                                "round": int(mc.get("round") or 1),
+                                "required": True,
+                                "validated": True,
+                                "validation_reason": summary_txt[:200],
+                            },
+                            **common_dims,
+                        )
+                    )
+                    facts.append(
+                        FactIn(
+                            kind="release",
+                            object_id=rel_id,
+                            version=1,
+                            occurred_at=cmt_occ,
+                            source="autowonder",
+                            title=f"用户回复放行 {mc_cid}"[:300],
+                            evidence=[cmt_ref] if cmt_ref else [],
+                            data={
+                                "case_id": mc_cid,
+                                "problem_ids": [pid_prob],
+                                "confirmed": True,
+                                "input_version": str(mc.get("input_version") or "v2"),
+                                "release_id": rel_id,
+                            },
+                            **common_dims,
+                        )
+                    )
+                if mc.get("scope") or isinstance(mc.get("merged"), bool) or isinstance(mc.get("exempt"), bool) or mc.get("data_changes"):
+                    facts.append(
+                        FactIn(
+                            kind="case",
+                            object_id=mc_cid,
+                            version=int(mc.get("version") or 2),
+                            occurred_at=cmt_occ,
+                            source="autowonder",
+                            title=str(mc.get("title") or mc_cid)[:300],
+                            evidence=[cmt_ref] if cmt_ref else [],
+                            data={
+                                "source_id": mc_cid,
+                                "scope": str(mc.get("scope") or "IN_SCOPE").upper(),
+                                "merged": bool(mc.get("merged", False)),
+                                "branch": str(mc.get("branch") or ("master" if mc.get("merged") else "")),
+                                "delivery_confirmed": bool(mc.get("delivery_confirmed", mc.get("merged", False))),
+                                "exemption_approved": bool(mc.get("exempt", False)),
+                                "dialogue_data_changes": mc.get("data_changes") or [],
+                                "input_version": str(mc.get("input_version") or "v2"),
+                            },
+                            **common_dims,
+                        )
+                    )
 
     # 3. Extract dispatches, activities, and conditionally inspect runtime trace only when evidence is missing
     for disp in dispatches:

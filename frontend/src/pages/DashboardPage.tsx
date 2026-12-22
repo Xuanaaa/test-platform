@@ -7,6 +7,7 @@ import { EvaluationDashboard } from '../components/EvaluationDashboard'
 
 interface Props {
   projectId?: string
+  timeRange?: '24h' | '7d' | '30d' | '90d'
 }
 
 const rateColor = (val: number, good = 75, warn = 55) =>
@@ -36,7 +37,7 @@ const CAP_COLORS: Record<string, string> = {
   case_generation: '#f59e0b',
 }
 
-export const DashboardPage: React.FC<Props> = ({ projectId }) => {
+export const DashboardPage: React.FC<Props> = ({ projectId, timeRange = '7d' }) => {
   const [searchParams, setSearchParams] = useSearchParams()
   const activeView = searchParams.get('view') === 'legacy' ? 'legacy' : 'evaluation'
   const [data, setData] = useState<any>(null)
@@ -76,33 +77,7 @@ export const DashboardPage: React.FC<Props> = ({ projectId }) => {
   }
 
   if (activeView === 'evaluation') {
-    return (
-      <div>
-        <div
-          style={{
-            marginBottom: 14,
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 10,
-          }}
-        >
-          <Segmented
-            value={activeView}
-            onChange={switchView}
-            options={[
-              { label: '自动化效果评测', value: 'evaluation' },
-              { label: '原有指标', value: 'legacy' },
-            ]}
-          />
-          <Typography.Text type="secondary" style={{ fontSize: 12.5 }}>
-            基于线上真实业务事实、逐用例独立轮次与不可变快照计算 · 与原有采纳指标独立展示
-          </Typography.Text>
-        </div>
-        <EvaluationDashboard projectId={projectId} />
-      </div>
-    )
+    return <EvaluationDashboard projectId={projectId} timeRange={timeRange} />
   }
 
   const gen = data?.generation || {}

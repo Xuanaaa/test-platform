@@ -19,6 +19,7 @@ from app.evaluation.connectors import (
     extract_facts_from_autowonder_workitem,
 )
 from app.evaluation.models import EvalConnectorCursor, EvalJob
+from app.evaluation.signals import evaluate_quality_signals
 from app.evaluation.storage import ingest_facts, publish_snapshot
 from app.evaluation.types import COLLECTOR_VERSION, RULE_VERSION, format_iso_utc, utcnow_naive
 
@@ -138,6 +139,27 @@ def execute_job(
                 "snapshot_id": snap.id,
                 "mode": "recompute",
             }
+            db.commit()
+            db.refresh(job)
+            return job
+
+        if job.mode == "evaluate_signals":
+            job.progress = 40
+            db.commit()
+            sig_ids = (job.output_json or {}).get("signal_ids")
+            eval_mode = str((job.output_json or {}).get("eval_mode") or "code")
+            res = evaluate_quality_signals(
+                db,
+                job.project_id,
+                signal_ids=sig_ids if isinstance(sig_ids, list) else None,
+                eval_mode=eval_mode,
+                job_id=job.id,
+            )
+            job.snapshot_id = res.get("snapshot_id")
+            job.progress = 100
+            job.status = "partial" if res.get("failed") else "succeeded"
+            job.finished_at = utcnow_naive()
+            job.output_json = {**(job.output_json or {}), **res}
             db.commit()
             db.refresh(job)
             return job

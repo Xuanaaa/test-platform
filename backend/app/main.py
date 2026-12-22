@@ -11,6 +11,8 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from app.config import settings
 from app.database import Base, SessionLocal, engine
+import app.evaluation  # noqa: F401 - register evaluation tables on Base.metadata
+from app.evaluation import routes as evaluation_routes
 from app.routers import (
     artifacts,
     configuration,
@@ -89,6 +91,7 @@ app.include_router(reports.router)
 app.include_router(ui_cases.router)
 app.include_router(process_metrics.router)
 app.include_router(execution_plans.router)
+app.include_router(evaluation_routes.router)
 
 
 @app.get("/health")

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   Button,
   Card,
@@ -31,6 +32,7 @@ interface Props {
 }
 
 export const SettingsPage: React.FC<Props> = ({ project, onProjectCreated }) => {
+  const [params, setParams] = useSearchParams()
   const [repos, setRepos] = useState<UiAutoRepo[]>([])
   const [repoModal, setRepoModal] = useState(false)
   const [projModal, setProjModal] = useState(false)
@@ -76,7 +78,15 @@ export const SettingsPage: React.FC<Props> = ({ project, onProjectCreated }) => 
       </Card>
 
       <Card>
-        <Tabs destroyOnHidden
+        <Tabs
+          destroyOnHidden
+          activeKey={params.get('tab') === 'env' ? 'env' : 'repos'}
+          onChange={tab => {
+            const next = new URLSearchParams(params)
+            if (tab === 'env') next.set('tab', 'env')
+            else next.delete('tab')
+            setParams(next, { replace: true })
+          }}
           items={[
             {
               key: 'repos',

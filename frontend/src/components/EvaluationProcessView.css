@@ -1,0 +1,69 @@
+.eval-process-root {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.eval-process-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.eval-process-drill-banner {
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #f0f7ff;
+  border: 1px solid #bae0ff;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.eval-process-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.eval-process-round-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.eval-process-round-card {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.eval-process-section-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0f172a;
+  margin: 14px 0 8px;
+}
+
+.eval-process-timeline-card {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #e6eaf0;
+  background: #ffffff;
+  margin-bottom: 8px;
+}
+
+.eval-process-review-box {
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid #dbeafe;
+  background: #f8fbff;
+  margin-bottom: 14px;
+}

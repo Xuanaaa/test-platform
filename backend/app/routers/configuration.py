@@ -2,7 +2,7 @@
 
 import secrets
 from datetime import timedelta
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field
@@ -12,10 +12,13 @@ from sqlalchemy.orm import Session
 from app.config_keys import Keys, digest
 from app.database import get_db
 from app.models import ConfigGitlab, ConfigToken, Project, utcnow
+from app.services.config_permissions import ConfigPermissions, get_config_permissions
 from app.services.config_security import (
     Envelope,
     Exchange,
+    Principal,
     StrictModel,
+    authenticate,
     exchange,
     server_keys,
 )
@@ -39,6 +42,10 @@ from app.services.variables import (
 
 router = APIRouter(prefix="/api/v1/config", tags=["Encrypted configuration"])
 project = "/projects/{project_id}"
+
+PlatformAccess = Annotated[ConfigPermissions, Depends(get_config_permissions)]
+Machine = Annotated[Principal, Depends(authenticate)]
+Encrypted = Annotated[Exchange, Depends(exchange)]
 
 
 class GitlabBinding(StrictModel):
@@ -110,12 +117,12 @@ def public_key(keys: Keys = Depends(server_keys)):
 
 
 @router.post("/onboard")
-def onboard(x: Exchange = Depends(exchange), db: Session = Depends(get_db)) -> Envelope:
+def onboard(actor: Machine, x: Encrypted, db: Session = Depends(get_db)) -> Envelope:
     """Create a project and declare required variables atomically. Retries never replace values."""
-    x.actor.require("admin", "provision")
+    actor.require("provision")
     req = x.read(Onboard)
     if req.gitlab:
-        x.actor.require("admin")
+        raise HTTPException(403, "请在项目的访问令牌面板单独授权 GitLab 作业")
     p = db.scalar(select(Project).where(Project.project_key == req.project_key).with_for_update())
     created = p is None
     if created:
@@ -124,8 +131,6 @@ def onboard(x: Exchange = Depends(exchange), db: Session = Depends(get_db)) -> E
         db.flush()
     elif p.project_key != req.project_key:
         raise HTTPException(409, "项目标识与已有项目大小写不一致")
-    for grant in req.gitlab:
-        bind_gitlab(db, p.id, grant)
     existing = definitions(db, p.id, include_global=False)
     slots = {(v.var_key, env): v for v in existing for env in environments(v)}
     added, skipped = [], []
@@ -159,9 +164,9 @@ def onboard(x: Exchange = Depends(exchange), db: Session = Depends(get_db)) -> E
 
 @router.post(project + "/variables/list")
 def list_variables(
-    project_id: str, x: Exchange = Depends(exchange), db: Session = Depends(get_db)
+    project_id: str, access: PlatformAccess, x: Encrypted, db: Session = Depends(get_db)
 ) -> Envelope:
-    x.actor.require("admin")
+    access.require(access.read)
     require_project(db, project_id)
     data = []
     for v in definitions(db, project_id):
@@ -169,17 +174,19 @@ def list_variables(
         if v.visibility == "visible":
             row["value"] = decrypt(x.keys.storage, v)
         data.append(row)
-    return x.reply({"variables": data})
+    return x.reply({"variables": data, "permissions": access.model_dump()})
 
 
 @router.post(project + "/variables/save")
-def save(project_id: str, x: Exchange = Depends(exchange), db: Session = Depends(get_db)) -> Envelope:
-    x.actor.require("admin")
+def save(project_id: str, access: PlatformAccess, x: Encrypted, db: Session = Depends(get_db)) -> Envelope:
     require_project(db, project_id)
     req = x.read(Edit)
+    access.require_write(is_global=req.scope == "global")
     if (req.id is None) != (req.revision is None):
         raise HTTPException(422, "更新时需同时提供 id 和 revision")
     current = find_item(db, project_id, req.id, req.revision) if req.id is not None else None
+    if current is not None:
+        access.require_write(is_global=current.project_id is None)
     item = save_definition(db, x.keys.storage, project_id if req.scope == "project" else None, req, current)
     result = metadata(item)
     db.commit()
@@ -187,29 +194,30 @@ def save(project_id: str, x: Exchange = Depends(exchange), db: Session = Depends
 
 
 @router.post(project + "/variables/delete")
-def delete(project_id: str, x: Exchange = Depends(exchange), db: Session = Depends(get_db)) -> Envelope:
-    x.actor.require("admin")
+def delete(project_id: str, access: PlatformAccess, x: Encrypted, db: Session = Depends(get_db)) -> Envelope:
     req = x.read(Ref)
     require_project(db, project_id)
-    db.delete(find_item(db, project_id, req.id, req.revision))
+    item = find_item(db, project_id, req.id, req.revision)
+    access.require_write(is_global=item.project_id is None)
+    db.delete(item)
     db.commit()
     return x.reply({"deleted": req.id})
 
 
 @router.post(project + "/variables/reveal")
-def reveal(project_id: str, x: Exchange = Depends(exchange), db: Session = Depends(get_db)) -> Envelope:
-    x.actor.require("admin")
+def reveal(project_id: str, access: PlatformAccess, x: Encrypted, db: Session = Depends(get_db)) -> Envelope:
     req = x.read(Ref)
     require_project(db, project_id)
     item = find_item(db, project_id, req.id, req.revision)
+    access.require(access.reveal_global if item.project_id is None else access.reveal_project)
     if item.visibility != "masked":
-        raise HTTPException(403, "仅掩码变量允许显式查看")
+        raise HTTPException(403, "只有设为“点击后查看”的变量可以临时查看")
     return x.reply({"value": decrypt(x.keys.storage, item)})
 
 
 @router.post(project + "/gitlab/bind")
-def bind(project_id: str, x: Exchange = Depends(exchange), db: Session = Depends(get_db)) -> Envelope:
-    x.actor.require("admin")
+def bind(project_id: str, access: PlatformAccess, x: Encrypted, db: Session = Depends(get_db)) -> Envelope:
+    access.require(access.manage_access)
     require_project(db, project_id)
     bind_gitlab(db, project_id, x.read(GitlabBinding))
     db.commit()
@@ -217,8 +225,8 @@ def bind(project_id: str, x: Exchange = Depends(exchange), db: Session = Depends
 
 
 @router.post(project + "/gitlab/unbind")
-def unbind(project_id: str, x: Exchange = Depends(exchange), db: Session = Depends(get_db)) -> Envelope:
-    x.actor.require("admin")
+def unbind(project_id: str, access: PlatformAccess, x: Encrypted, db: Session = Depends(get_db)) -> Envelope:
+    access.require(access.manage_access)
     req = x.read(GitlabBinding)
     grant = db.get(ConfigGitlab, (req.gitlab_id, req.env_name))
     if not grant or grant.project_id != project_id:
@@ -229,8 +237,8 @@ def unbind(project_id: str, x: Exchange = Depends(exchange), db: Session = Depen
 
 
 @router.post(project + "/tokens/issue")
-def issue_token(project_id: str, x: Exchange = Depends(exchange), db: Session = Depends(get_db)) -> Envelope:
-    x.actor.require("admin")
+def issue_token(project_id: str, access: PlatformAccess, x: Encrypted, db: Session = Depends(get_db)) -> Envelope:
+    access.require(access.manage_access)
     require_project(db, project_id)
     req = x.read(Issue)
     if (req.purpose == "sync" and req.protected) or (req.purpose == "runtime" and req.env_name == "*"):
@@ -253,8 +261,8 @@ def issue_token(project_id: str, x: Exchange = Depends(exchange), db: Session = 
 
 
 @router.post(project + "/tokens/list")
-def list_tokens(project_id: str, x: Exchange = Depends(exchange), db: Session = Depends(get_db)) -> Envelope:
-    x.actor.require("admin")
+def list_tokens(project_id: str, access: PlatformAccess, x: Encrypted, db: Session = Depends(get_db)) -> Envelope:
+    access.require(access.manage_access)
     require_project(db, project_id)
     tokens = db.scalars(select(ConfigToken).where(ConfigToken.project_id == project_id))
     bindings = db.scalars(select(ConfigGitlab).where(ConfigGitlab.project_id == project_id))
@@ -280,8 +288,8 @@ def list_tokens(project_id: str, x: Exchange = Depends(exchange), db: Session = 
 
 
 @router.post(project + "/tokens/revoke")
-def revoke(project_id: str, x: Exchange = Depends(exchange), db: Session = Depends(get_db)) -> Envelope:
-    x.actor.require("admin")
+def revoke(project_id: str, access: PlatformAccess, x: Encrypted, db: Session = Depends(get_db)) -> Envelope:
+    access.require(access.manage_access)
     req = x.read(TokenId)
     grant = db.get(ConfigToken, req.id)
     if not grant or grant.project_id != project_id:
@@ -291,18 +299,18 @@ def revoke(project_id: str, x: Exchange = Depends(exchange), db: Session = Depen
     return x.reply({"revoked": req.id})
 
 
-def sync_items(db: Session, x: Exchange, project_id: str, env: str):
-    x.actor.require("admin", "sync")
-    x.actor.check_target(project_id, env)
+def sync_items(db: Session, actor: Principal, project_id: str, env: str):
+    actor.require("sync")
+    actor.check_target(project_id, env)
     require_project(db, project_id)
     items = definitions(db, project_id, include_global=False)
     return effective(items, env, protected=True)
 
 
 @router.post(project + "/sync/pull")
-def pull(project_id: str, x: Exchange = Depends(exchange), db: Session = Depends(get_db)) -> Envelope:
+def pull(project_id: str, actor: Machine, x: Encrypted, db: Session = Depends(get_db)) -> Envelope:
     req = x.read(EnvironmentRequest)
-    items = sync_items(db, x, project_id, req.env_name)
+    items = sync_items(db, actor, project_id, req.env_name)
     data = []
     for v in items.values():
         row = metadata(v)
@@ -316,9 +324,9 @@ def pull(project_id: str, x: Exchange = Depends(exchange), db: Session = Depends
 
 
 @router.post(project + "/sync/push")
-def push(project_id: str, x: Exchange = Depends(exchange), db: Session = Depends(get_db)) -> Envelope:
+def push(project_id: str, actor: Machine, x: Encrypted, db: Session = Depends(get_db)) -> Envelope:
     req = x.read(Push)
-    items = sync_items(db, x, project_id, req.env_name)
+    items = sync_items(db, actor, project_id, req.env_name)
     seen = set()
     for change in req.changes:
         key = change.var_key
@@ -356,14 +364,14 @@ def push(project_id: str, x: Exchange = Depends(exchange), db: Session = Depends
 
 
 @router.post(project + "/runtime")
-def runtime(project_id: str, x: Exchange = Depends(exchange), db: Session = Depends(get_db)) -> Envelope:
-    x.actor.require("runtime")
+def runtime(project_id: str, actor: Machine, x: Encrypted, db: Session = Depends(get_db)) -> Envelope:
+    actor.require("runtime")
     req = x.read(EnvironmentRequest)
-    x.actor.check_target(project_id, req.env_name)
+    actor.check_target(project_id, req.env_name)
     if req.env_name == "*":
         raise HTTPException(422, "运行时必须指定环境")
     p = require_project(db, project_id)
-    items = effective(definitions(db, project_id), req.env_name, protected=x.actor.protected)
+    items = effective(definitions(db, project_id), req.env_name, protected=actor.protected)
     return x.reply(
         {"project_id": p.id, "project_key": p.project_key, "variables": runtime_values(x.keys.storage, items)}
     )

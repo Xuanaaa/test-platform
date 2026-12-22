@@ -10,6 +10,7 @@ from app.config_keys import initialize, load_keys
 from app.database import SessionLocal
 from app.main import app
 from app.models import ConfigToken, ConfigVariable
+from app.services.config_permissions import ConfigPermissions, get_config_permissions
 from app.services.variables import migrate_legacy
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -27,9 +28,9 @@ def platform():
         def client(token):
             return tp.Client("", token, transport)
 
-        admin = client(path.with_name("admin.token").read_text().strip())
+        assert not path.with_name("admin.token").exists()
         provision = client(path.with_name("provision.token").read_text().strip())
-        yield SimpleNamespace(admin=admin, provision=provision, client=client, http=transport)
+        yield SimpleNamespace(web=client(""), provision=provision, client=client, http=transport)
 
 
 @pytest.fixture
@@ -39,7 +40,7 @@ def project(platform):
     prefix = f"projects/{pid}/"
 
     def call(route, data=None):
-        return platform.admin.call(prefix + route, data or {})
+        return platform.web.call(prefix + route, data or {})
 
     def grant(purpose="runtime", env_name="stage", protected=False):
         raw = call(
@@ -61,10 +62,9 @@ def test_security_and_no_plaintext(platform, project):
     path = "/api/v1/config/" + project.prefix + "variables/save"
     assert http.get("http://testserver/api/v1/config/public-key").status_code == 403
     assert http.get("/api/v1/config/public-key").headers["cache-control"] == "no-store"
-    assert http.post(path, json={"sealed": "x"}).status_code == 401
-    headers = {"Authorization": "Bearer " + platform.admin.bearer}
+    assert http.post(path, json={"sealed": "x"}).status_code == 400
     for payload in [{"value": secret}, {"sealed": secret}, {"sealed": 123, "value": secret}]:
-        res = http.post(path, json=payload, headers=headers)
+        res = http.post(path, json=payload)
         assert res.status_code in (400, 422) and secret not in res.text
     assert http.get(f"/api/v1/projects/{project.id}/env-vars").status_code == 404
 
@@ -454,3 +454,168 @@ def test_reserved_keys_rejected_without_partial_sync(project, tmp_path):
     with pytest.raises(tp.Failure, match="422"):
         project.call("variables/save", {"var_key": "TP_PROJECT_ID", "value": "reserved-token"})
     assert not project.call("variables/list")["variables"]
+
+
+def test_open_management_and_separate_machine_credentials(platform, project):
+    permissions = project.call("variables/list")["permissions"]
+    assert permissions == {
+        "read": True, "write_project": True, "write_global": True,
+        "reveal_project": True, "reveal_global": True, "manage_access": True,
+    }
+    for route in ["onboard", project.prefix + "runtime", project.prefix + "sync/pull", project.prefix + "sync/push"]:
+        response = platform.http.post("/api/v1/config/" + route, json={"sealed": "x"})
+        assert response.status_code == 401
+    for route in ["variables/list", "tokens/issue", "gitlab/bind"]:
+        with pytest.raises(tp.Failure, match="403"):
+            platform.client("invalid-token").call(project.prefix + route, {})
+
+
+def test_platform_permission_adapter_and_scope_checks(platform, project, monkeypatch):
+    shared = project.call("variables/save", {"scope": "global", "var_key": "SHARED_API", "value": "global-secret"})
+    shared_ref = {"id": shared["id"], "revision": shared["revision"]}
+    local = project.call("variables/save", {"var_key": "LOCAL_API", "value": "local-secret"})
+    local_ref = {"id": local["id"], "revision": local["revision"]}
+    other = platform.provision.call("onboard", {"project_key": uuid4().hex, "name": "Other"})
+    grants = {project.id: ConfigPermissions(read=True)}
+
+    def permissions(project_id: str):
+        return grants.get(project_id, ConfigPermissions())
+
+    try:
+        with monkeypatch.context() as overrides:
+            overrides.setitem(app.dependency_overrides, get_config_permissions, permissions)
+            result = project.call("variables/list")
+            assert result["permissions"] == grants[project.id].model_dump()
+            assert "global-secret" not in str(result) and "local-secret" not in str(result)
+            with pytest.raises(tp.Failure, match="403"):
+                platform.web.call(f"projects/{other['project_id']}/variables/list", {"read": True})
+            for route, data in [
+                ("variables/save", {"var_key": "NEW", "value": "new-secret"}),
+                ("variables/delete", local_ref),
+                ("variables/reveal", local_ref),
+                ("tokens/issue", {"purpose": "runtime", "env_name": "prod", "name": "blocked"}),
+                ("tokens/list", {}),
+                ("tokens/revoke", {"id": "missing"}),
+                ("gitlab/bind", {"gitlab_id": "42", "env_name": "prod"}),
+                ("gitlab/unbind", {"gitlab_id": "42", "env_name": "prod"}),
+            ]:
+                with pytest.raises(tp.Failure, match="403"):
+                    project.call(route, data)
+
+            grants[project.id] = ConfigPermissions(read=True, write_project=True, reveal_project=True)
+            assert project.call("variables/reveal", local_ref)["value"] == "local-secret"
+            project.call("variables/save", {"var_key": "NEW", "value": "new-secret"})
+            for route, data in [
+                ("variables/save", {"scope": "global", "var_key": "OTHER", "value": "no-change"}),
+                ("variables/save", {**shared_ref, "scope": "project", "var_key": "SHARED_API", "value": "no-change"}),
+                ("variables/delete", shared_ref),
+                ("variables/reveal", shared_ref),
+            ]:
+                with pytest.raises(tp.Failure, match="403"):
+                    project.call(route, data)
+            grants[project.id] = ConfigPermissions()
+            with pytest.raises(tp.Failure, match="403"):
+                project.call("variables/list")
+    finally:
+        project.call("variables/delete", shared_ref)
+
+
+def test_register_project_and_repo_binding_positive_and_negative(platform, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    key = "init-" + uuid4().hex[:10]
+    repo_key = key + "-e2e"
+
+    # Positive: create project + bind + register repo in one call, then verify idempotent repeat
+    args = SimpleNamespace(
+        command="register-project",
+        key=key,
+        name="自动接入产品",
+        description="初始化测试",
+        bind=True,
+        repo_key=repo_key,
+        git_url=f"https://gitlab.example.com/qa/{repo_key}.git",
+        branch="main",
+        gitlab_id="8801",
+        sdk_version="1.0.0",
+    )
+    first = tp.execute(args, platform.web)
+    assert first["created"] is True
+    assert first["project_key"] == key
+    assert first["repo"]["created"] is True
+    assert first["repo"]["repo_key"] == repo_key
+
+    binding = tp.BINDING.read_text()
+    assert key in binding and first["project_id"] in binding
+    assert "token" not in binding.lower()
+
+    second = tp.execute(args, platform.web)
+    assert second["created"] is False
+    assert second["project_id"] == first["project_id"]
+    assert second["repo"]["created"] is False
+
+    # Positive: standalone register-repo reads .test-platform.json automatically
+    extra_repo = SimpleNamespace(
+        command="register-repo",
+        repo_key=repo_key + "-web",
+        git_url="",
+        branch="develop",
+        gitlab_id="",
+        sdk_version="1.0.0",
+        lint_status="PASS",
+    )
+    created_extra = tp.execute(extra_repo, platform.web)
+    assert created_extra["created"] is True and created_extra["project_id"] == first["project_id"]
+
+    # Negative: refusing to overwrite existing .test-platform.json with a different project
+    other_key = "other-" + uuid4().hex[:10]
+    conflict_proj = SimpleNamespace(
+        command="register-project",
+        key=other_key,
+        name="另一个项目",
+        description="",
+        bind=True,
+        repo_key=None,
+    )
+    with pytest.raises(tp.Failure, match="已绑定不同项目"):
+        tp.execute(conflict_proj, platform.web)
+
+    # Negative: registering an already-claimed repo_key under a different project returns 409
+    other_created = platform.web.ensure_project(other_key, "另一个项目")
+    with pytest.raises(tp.Failure, match="409"):
+        platform.web.register_repo(other_created["project_id"], repo_key)
+
+    # Negative: invalid project_key / repo_key rejected client-side
+    with pytest.raises(tp.Failure, match="不合法"):
+        platform.web.ensure_project("bad key!", "名称")
+    with pytest.raises(tp.Failure, match="不合法"):
+        platform.web.register_repo(first["project_id"], "../escape")
+
+
+def test_onboard_with_repo_registration(platform, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    key = "onb-" + uuid4().hex[:10]
+    repo_key = key + "-e2e"
+    manifest = tmp_path / "onboarding.json"
+    manifest.write_text(
+        f'{{"project_key":"{key}","name":"接入项目","variables":['
+        '{"var_key":"BASE_URL","environments":["staging"],"visibility":"visible","required":true}'
+        "]}",
+        encoding="utf-8",
+    )
+    args = SimpleNamespace(
+        command="onboard",
+        manifest=manifest,
+        values_file=None,
+        bind=True,
+        repo_key=repo_key,
+        git_url=f"https://gitlab.example.com/qa/{repo_key}.git",
+        branch="main",
+        gitlab_id="",
+        sdk_version="1.0.0",
+    )
+    res = tp.execute(args, platform.provision)
+    assert res["created"] is True
+    assert res["added"] == ["BASE_URL"]
+    assert res["missing"] == ["BASE_URL"]
+    assert res["repo"]["created"] is True and res["repo"]["repo_key"] == repo_key
+    assert tp.BINDING.exists()

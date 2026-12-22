@@ -39,7 +39,7 @@ class Definition(StrictModel):
         if len(set(envs)) != len(envs) or ("*" in envs and len(envs) != 1):
             raise HTTPException(422, "环境不能重复或混用通配符")
         if self.expand and self.visibility != "visible":
-            raise HTTPException(422, "只有可见变量支持展开")
+            raise HTTPException(422, "只有设为“直接显示”的变量才能引用其他变量")
         if self.value is not None:
             validate_value(self.var_key, self.value, self.visibility, self.required)
         return self
@@ -55,7 +55,7 @@ def validate_value(key: str, value: str, visibility: str, required: bool):
     if "\x00" in value or (required and not value):
         raise HTTPException(422, f"{key} 的值含空字符或缺少必填值")
     if visibility != "visible" and (len(value) < 8 or re.search(r"\s", value) or key == value):
-        raise HTTPException(422, f"{key} 的掩码值至少 8 个字符，不能有空白或等于变量名")
+        raise HTTPException(422, f"{key} 的值至少需要 8 个字符，不能包含空白字符或与变量名相同")
 
 
 def environments(item: ConfigVariable) -> list[str]:
@@ -122,10 +122,10 @@ def save_definition(
         if item.project_id != owner or item.var_key != definition.var_key:
             raise HTTPException(409, "不能修改变量名或所属层级")
         if (item.visibility == "masked_and_hidden") != (definition.visibility == "masked_and_hidden"):
-            raise HTTPException(409, "隐藏属性仅可在创建时设置")
+            raise HTTPException(409, "“保存后不可查看”只能在新增变量时设置")
         if definition.value is None:
             if item.visibility == "masked" and definition.visibility == "visible":
-                raise HTTPException(409, "改为可见必须重新填写新值")
+                raise HTTPException(409, "改为“直接显示”时请重新输入变量值")
             current = decrypt(storage, item)
             if current is None and not definition.required:
                 raise HTTPException(422, "请先填写变量值")

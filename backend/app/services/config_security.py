@@ -1,4 +1,4 @@
-"""Require TLS and an authenticated principal before processing configuration envelopes."""
+"""Encrypted configuration transport and authentication for automation clients."""
 
 import hmac
 import json
@@ -59,7 +59,7 @@ class Principal:
             raise HTTPException(403, "令牌没有此操作权限")
 
     def check_target(self, project_id: str, env_name: str):
-        if self.role != "admin" and (self.project_id != project_id or self.env_name != env_name):
+        if self.project_id != project_id or self.env_name != env_name:
             raise HTTPException(403, "令牌与项目或环境不匹配")
 
 
@@ -106,8 +106,6 @@ def authenticate(
         raise HTTPException(401, "需要有效的 Bearer 令牌")
     raw = auth.credentials
     hashed = digest(raw)
-    if hmac.compare_digest(hashed, keys.admin_hash):
-        return Principal("admin")
     if hmac.compare_digest(hashed, keys.provision_hash):
         return Principal("provision")
     if raw.count(".") == 2:
@@ -123,7 +121,6 @@ T = TypeVar("T", bound=BaseModel)
 
 @dataclass
 class Exchange:
-    actor: Principal
     keys: Keys
     data: dict
     reply_key: jwk.JWK
@@ -149,7 +146,6 @@ class Exchange:
 def exchange(
     request: Request,
     body: Envelope,
-    actor: Principal = Depends(authenticate),
     keys: Keys = Depends(server_keys),
 ) -> Exchange:
     try:
@@ -164,6 +160,6 @@ def exchange(
         secret = obj["reply_key"]
         if not isinstance(secret, str) or len(base64url_decode(secret)) != 32:
             raise ValueError()
-        return Exchange(actor, keys, obj["data"], jwk.JWK(kty="oct", k=secret))
+        return Exchange(keys, obj["data"], jwk.JWK(kty="oct", k=secret))
     except Exception:
         raise HTTPException(400, "配置请求必须使用有效的加密信封") from None

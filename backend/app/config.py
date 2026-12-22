@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     config_gitlab_issuer: str = ""
     config_gitlab_audience: str = "test-platform"
 
+    eval_inline_worker: bool = True
+    autowonder_base_url: str = ""
+    autowonder_mcp_url: str = ""
+    feishu_project_base_url: str = ""
+    feishu_project_space_key: str = ""
+
     @property
     def storage_path(self) -> Path:
         p = Path(self.storage_dir).resolve()

@@ -3,6 +3,15 @@ import { CompactEncrypt, base64url, compactDecrypt, importJWK } from 'jose'
 export type Visibility = 'visible' | 'masked' | 'masked_and_hidden'
 export type Scope = 'global' | 'project'
 
+export interface ConfigPermissions {
+  read: boolean
+  write_project: boolean
+  write_global: boolean
+  reveal_project: boolean
+  reveal_global: boolean
+  manage_access: boolean
+}
+
 export interface Variable {
   id: string
   scope: Scope
@@ -36,7 +45,7 @@ export interface Grant {
 }
 
 async function request(path: string, options: RequestInit = {}) {
-  const res = await fetch(path, { ...options, redirect: 'error', cache: 'no-store' })
+  const res = await fetch(path, { ...options, credentials: 'same-origin', redirect: 'error', cache: 'no-store' })
   const json = await res.json().catch(() => null)
   if (!res.ok || !json) {
     throw new Error(typeof json?.detail === 'string' ? json.detail : '配置服务不可用')
@@ -44,7 +53,7 @@ async function request(path: string, options: RequestInit = {}) {
   return json
 }
 
-export function configClient(projectId: string, token: string) {
+export function configClient(projectId: string) {
   async function call<T>(route: string, data: object = {}): Promise<T> {
     if (!window.isSecureContext || !crypto.subtle) throw new Error('请通过 HTTPS 访问配置中心')
     const path = `/api/v1/config/projects/${projectId}/${route}`
@@ -56,7 +65,7 @@ export function configClient(projectId: string, token: string) {
       .encrypt(pub)
     const response = await request(path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sealed }),
     })
     const result = await compactDecrypt(response.sealed, key, {
@@ -66,7 +75,7 @@ export function configClient(projectId: string, token: string) {
   }
 
   return {
-    list: () => call<{ variables: Variable[] }>('variables/list'),
+    list: () => call<{ variables: Variable[]; permissions: ConfigPermissions }>('variables/list'),
     save: (data: object) => call('variables/save', data),
     remove: ({ id, revision }: Variable) => call('variables/delete', { id, revision }),
     reveal: ({ id, revision }: Variable) => call<{ value: string }>('variables/reveal', { id, revision }),

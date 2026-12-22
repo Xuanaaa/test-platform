@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react'
 import { Card, Col, Progress, Row, Segmented, Space, Spin, Table, Tag, Tooltip, Typography } from 'antd'
 import { ArrowRightOutlined } from '@ant-design/icons'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
+import { EvaluationDashboard } from '../components/EvaluationDashboard'
 
 interface Props {
   projectId?: string
@@ -36,6 +37,8 @@ const CAP_COLORS: Record<string, string> = {
 }
 
 export const DashboardPage: React.FC<Props> = ({ projectId }) => {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const activeView = searchParams.get('view') === 'legacy' ? 'legacy' : 'evaluation'
   const [data, setData] = useState<any>(null)
   const [loading, setLoading] = useState(false)
   const [windowDays, setWindowDays] = useState<number>(7)
@@ -43,19 +46,63 @@ export const DashboardPage: React.FC<Props> = ({ projectId }) => {
   const navigate = useNavigate()
 
   useEffect(() => {
+    if (activeView !== 'legacy') return
     setLoading(true)
     api
       .getProcessDashboard(projectId, windowDays)
       .then(setData)
       .finally(() => setLoading(false))
-  }, [projectId, windowDays])
+  }, [projectId, windowDays, activeView])
+
+  const switchView = (val: string | number) => {
+    const next = new URLSearchParams(searchParams)
+    if (val === 'legacy') {
+      next.set('view', 'legacy')
+      next.delete('snapshot_id')
+      next.delete('filter_id')
+    } else {
+      next.set('view', 'evaluation')
+    }
+    setSearchParams(next)
+  }
 
   const drill = (params: Record<string, string | undefined>) => {
     const qs = new URLSearchParams()
+    qs.set('view', 'legacy')
     Object.entries(params).forEach(([k, v]) => {
       if (v) qs.set(k, v)
     })
     navigate(`/process-records${qs.toString() ? `?${qs.toString()}` : ''}`)
+  }
+
+  if (activeView === 'evaluation') {
+    return (
+      <div>
+        <div
+          style={{
+            marginBottom: 14,
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 10,
+          }}
+        >
+          <Segmented
+            value={activeView}
+            onChange={switchView}
+            options={[
+              { label: '自动化效果评测', value: 'evaluation' },
+              { label: '原有指标', value: 'legacy' },
+            ]}
+          />
+          <Typography.Text type="secondary" style={{ fontSize: 12.5 }}>
+            基于线上真实业务事实、逐用例独立轮次与不可变快照计算 · 与原有采纳指标独立展示
+          </Typography.Text>
+        </div>
+        <EvaluationDashboard projectId={projectId} />
+      </div>
+    )
   }
 
   const gen = data?.generation || {}
@@ -97,10 +144,20 @@ export const DashboardPage: React.FC<Props> = ({ projectId }) => {
           gap: 10,
         }}
       >
-        <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-          聚焦 UI 自动化质量、成本、性能与调用量观测 ·{' '}
-          <strong>点击质量指标卡或业务域行可下钻过程明细</strong>
-        </Typography.Text>
+        <Space size={12} wrap>
+          <Segmented
+            value={activeView}
+            onChange={switchView}
+            options={[
+              { label: '自动化效果评测', value: 'evaluation' },
+              { label: '原有指标', value: 'legacy' },
+            ]}
+          />
+          <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+            聚焦 UI 自动化质量、成本、性能与调用量观测 ·{' '}
+            <strong>点击质量指标卡或业务域行可下钻过程明细</strong>
+          </Typography.Text>
+        </Space>
         <Space size={12}>
           <Segmented
             size="small"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "UI 自动化项目初始化 SOP"
+  short_description: "一站式搭建五层 E2E 架构、在 Test Platform 自动建项目并关联仓库、打通自动上报"
+  default_prompt: "使用 $e2e-project-init 初始化当前产品线的 UI 自动化仓库并自动关联 Test Platform。"

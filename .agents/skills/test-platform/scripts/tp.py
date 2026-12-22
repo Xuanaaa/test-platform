@@ -22,6 +22,8 @@ from jwcrypto.common import JWException
 BINDING = Path(".test-platform.json")
 RESERVED = {"TP_TOKEN", "TP_TOKEN_FILE", "TP_PROJECT_ID", "TP_PROJECT_KEY"}
 KEY = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]{0,127}")
+IDENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}")
+PROJECT_ID = re.compile(r"[a-f0-9]{32}")
 
 
 class Failure(Exception):
@@ -67,13 +69,88 @@ class Client:
         return response.json()
 
     def lookup(self, key: str):
-        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}", key):
+        if not IDENT.fullmatch(key):
             raise Failure("项目标识不合法")
         info = self.check(self.http.get("/api/v1/projects/by-key/" + quote(key, safe="")))
         return {"project_id": info["id"], "project_key": info["project_key"]}
 
+    def ensure_project(self, key: str, name: str, description: str = ""):
+        if not IDENT.fullmatch(key):
+            raise Failure("项目标识不合法")
+        clean_name = name.strip()
+        if not clean_name or len(clean_name) > 120:
+            raise Failure("项目名称须为 1-120 个字符")
+        res = self.http.get("/api/v1/projects/by-key/" + quote(key, safe=""))
+        if res.status_code == 200:
+            info = res.json()
+            return {
+                "project_id": info["id"],
+                "project_key": info["project_key"],
+                "name": info["name"],
+                "created": False,
+            }
+        if res.status_code != 404:
+            self.check(res)
+        info = self.check(
+            self.http.post(
+                "/api/v1/projects",
+                json={"project_key": key, "name": clean_name, "description": description},
+            )
+        )
+        return {
+            "project_id": info["id"],
+            "project_key": info["project_key"],
+            "name": info["name"],
+            "created": True,
+        }
+
+    def register_repo(
+        self,
+        project_id: str,
+        repo_key: str,
+        *,
+        git_url: str = "",
+        default_branch: str = "main",
+        gitlab_project_id: str = "",
+        sdk_version: str = "1.0.0",
+        lint_status: str = "PASS",
+    ):
+        if not PROJECT_ID.fullmatch(project_id):
+            raise Failure("项目 ID 不合法")
+        if not IDENT.fullmatch(repo_key):
+            raise Failure("仓库标识不合法")
+        existing = self.check(self.http.get("/api/v1/ui-repos", params={"project_id": project_id}))
+        for row in existing:
+            if row.get("repo_key") == repo_key:
+                return {
+                    "repo_id": row["id"],
+                    "project_id": row["project_id"],
+                    "repo_key": row["repo_key"],
+                    "created": False,
+                }
+        info = self.check(
+            self.http.post(
+                "/api/v1/ui-repos",
+                json={
+                    "project_id": project_id,
+                    "repo_key": repo_key,
+                    "git_url": git_url,
+                    "default_branch": default_branch or "main",
+                    "gitlab_project_id": gitlab_project_id,
+                    "sdk_version": sdk_version or "1.0.0",
+                    "lint_status": lint_status or "PASS",
+                },
+            )
+        )
+        return {
+            "repo_id": info["id"],
+            "project_id": info["project_id"],
+            "repo_key": info["repo_key"],
+            "created": True,
+        }
+
     def call(self, route: str, data: dict) -> dict:
-        if not self.bearer:
+        if not self.bearer and not re.fullmatch(r"projects/[^/]+/(variables|tokens|gitlab)/[^/]+", route):
             raise Failure("请通过 TP_TOKEN_FILE 或 TP_TOKEN 提供令牌")
         if self.public_key is None:
             self.public_key = jwk.JWK(**self.check(self.http.get("/api/v1/config/public-key")))
@@ -88,7 +165,7 @@ class Client:
         response = self.http.post(
             path,
             json={"sealed": msg.serialize(compact=True)},
-            headers={"Authorization": "Bearer " + self.bearer},
+            headers={"Authorization": "Bearer " + self.bearer} if self.bearer else {},
         )
         result = jwe.JWE(algs=["dir", "A256GCM"])
         result.deserialize(self.check(response)["sealed"], key=reply_key)
@@ -342,16 +419,47 @@ def bind(result):
     write_private(BINDING, json.dumps(data, indent=2) + "\n", BINDING.read_text() if BINDING.exists() else "")
 
 
+def resolve_project_id():
+    pid = os.getenv("TP_PROJECT_ID")
+    if not pid and BINDING.is_file():
+        pid = json.loads(BINDING.read_text())["project_id"]
+    if not pid or not PROJECT_ID.fullmatch(pid):
+        raise Failure("需要 TP_PROJECT_ID 或已绑定的 .test-platform.json")
+    return pid
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="command", required=True)
     lookup = subs.add_parser("lookup")
     lookup.add_argument("key", nargs="?")
     lookup.add_argument("--bind", action="store_true")
+    reg_proj = subs.add_parser("register-project")
+    reg_proj.add_argument("key")
+    reg_proj.add_argument("--name", required=True)
+    reg_proj.add_argument("--description", default="")
+    reg_proj.add_argument("--bind", action="store_true")
+    reg_proj.add_argument("--repo-key")
+    reg_proj.add_argument("--git-url", default="")
+    reg_proj.add_argument("--branch", default="main")
+    reg_proj.add_argument("--gitlab-id", default="")
+    reg_proj.add_argument("--sdk-version", default="1.0.0")
+    reg_repo = subs.add_parser("register-repo")
+    reg_repo.add_argument("repo_key", nargs="?")
+    reg_repo.add_argument("--git-url", default="")
+    reg_repo.add_argument("--branch", default="main")
+    reg_repo.add_argument("--gitlab-id", default="")
+    reg_repo.add_argument("--sdk-version", default="1.0.0")
+    reg_repo.add_argument("--lint-status", default="PASS")
     onboard = subs.add_parser("onboard")
     onboard.add_argument("manifest", type=Path)
     onboard.add_argument("--values-file", type=Path)
     onboard.add_argument("--bind", action="store_true")
+    onboard.add_argument("--repo-key")
+    onboard.add_argument("--git-url", default="")
+    onboard.add_argument("--branch", default="main")
+    onboard.add_argument("--gitlab-id", default="")
+    onboard.add_argument("--sdk-version", default="1.0.0")
     migrate = subs.add_parser("import-gitlab")
     migrate.add_argument("key")
     migrate.add_argument("gitlab_id", type=int)
@@ -378,6 +486,33 @@ def execute(args, client):
             or (json.loads(BINDING.read_text())["project_key"] if BINDING.exists() else Path.cwd().name)
         )
         result = client.lookup(key)
+    elif args.command == "register-project":
+        if args.bind and BINDING.exists():
+            current = json.loads(BINDING.read_text())
+            if current.get("project_key") != args.key:
+                raise Failure("本地已绑定不同项目，拒绝覆盖")
+        result = client.ensure_project(args.key, args.name, args.description)
+        if getattr(args, "repo_key", None):
+            result["repo"] = client.register_repo(
+                result["project_id"],
+                args.repo_key,
+                git_url=getattr(args, "git_url", ""),
+                default_branch=getattr(args, "branch", "main"),
+                gitlab_project_id=getattr(args, "gitlab_id", ""),
+                sdk_version=getattr(args, "sdk_version", "1.0.0"),
+            )
+    elif args.command == "register-repo":
+        pid = resolve_project_id()
+        repo_key = args.repo_key or Path.cwd().name
+        result = client.register_repo(
+            pid,
+            repo_key,
+            git_url=args.git_url,
+            default_branch=args.branch,
+            gitlab_project_id=args.gitlab_id,
+            sdk_version=args.sdk_version,
+            lint_status=args.lint_status,
+        )
     elif args.command == "onboard":
         manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
         if args.bind and BINDING.exists():
@@ -400,6 +535,15 @@ def execute(args, client):
                     row["value"] = values[key]
                     assigned.add(key)
         result = client.call("onboard", manifest)
+        if getattr(args, "repo_key", None):
+            result["repo"] = client.register_repo(
+                result["project_id"],
+                args.repo_key,
+                git_url=getattr(args, "git_url", ""),
+                default_branch=getattr(args, "branch", "main"),
+                gitlab_project_id=getattr(args, "gitlab_id", ""),
+                sdk_version=getattr(args, "sdk_version", "1.0.0"),
+            )
     elif args.command == "import-gitlab":
         client.lookup(args.key)
         variables = gitlab_variables(args.gitlab_id)
@@ -414,11 +558,7 @@ def execute(args, client):
     else:
         if not args.env:
             raise Failure("需要 --env 或 TP_ENV 指定环境")
-        pid = os.getenv("TP_PROJECT_ID")
-        if not pid and BINDING.is_file():
-            pid = json.loads(BINDING.read_text())["project_id"]
-        if not pid or not re.fullmatch(r"[a-f0-9]{32}", pid):
-            raise Failure("需要 TP_PROJECT_ID 或已绑定的 .test-platform.json")
+        pid = resolve_project_id()
         prefix = f"projects/{pid}/"
         if args.command == "run":
             return run_app(client.call(prefix + "runtime", {"env_name": args.env}), args.argv)
@@ -431,7 +571,8 @@ def execute(args, client):
 def main():
     args = parse_args()
     try:
-        client = Client(os.environ["TP_URL"], "" if args.command == "lookup" else token())
+        public_cmds = {"lookup", "register-project", "register-repo"}
+        client = Client(os.environ["TP_URL"], "" if args.command in public_cmds else token())
         result = execute(args, client)
         if isinstance(result, int):
             return result

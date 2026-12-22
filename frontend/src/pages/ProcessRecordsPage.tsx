@@ -16,6 +16,8 @@ import {
 import { ReloadOutlined } from '@ant-design/icons'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
+import { EvaluationProcessView } from '../components/EvaluationProcessView'
+import { shouldUseLegacyProcessView } from '../components/evaluationView'
 
 interface Props {
   projectId?: string
@@ -43,10 +45,17 @@ const VERDICT_META: Record<string, { label: string; color: string }> = {
 
 export const ProcessRecordsPage: React.FC<Props> = ({ projectId }) => {
   const [searchParams, setSearchParams] = useSearchParams()
+  const activeView = shouldUseLegacyProcessView(searchParams) ? 'legacy' : 'evaluation'
   const [items, setItems] = useState<any[]>([])
   const [facets, setFacets] = useState<any>({ domains: [], dates: [] })
   const [loading, setLoading] = useState(false)
   const [detailRow, setDetailRow] = useState<any | null>(null)
+
+  const switchView = (val: string | number) => {
+    const next = new URLSearchParams()
+    next.set('view', String(val))
+    setSearchParams(next)
+  }
 
   const filters = {
     stage: searchParams.get('stage') || undefined,
@@ -80,8 +89,39 @@ export const ProcessRecordsPage: React.FC<Props> = ({ projectId }) => {
   }
 
   useEffect(() => {
+    if (activeView !== 'legacy') return
     load()
-  }, [projectId, searchParams.toString()])
+  }, [projectId, searchParams.toString(), activeView])
+
+  if (activeView === 'evaluation') {
+    return (
+      <div>
+        <div
+          style={{
+            marginBottom: 14,
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 10,
+          }}
+        >
+          <Segmented
+            value={activeView}
+            onChange={switchView}
+            options={[
+              { label: '自动化效果评测', value: 'evaluation' },
+              { label: '原有记录', value: 'legacy' },
+            ]}
+          />
+          <Typography.Text type="secondary" style={{ fontSize: 12.5 }}>
+            支持指标分子/分母下钻、对象证据时间线、人工复核改判及托管评测任务管理
+          </Typography.Text>
+        </div>
+        <EvaluationProcessView projectId={projectId} />
+      </div>
+    )
+  }
 
   const activeEntries = Object.entries(filters).filter(([, v]) => Boolean(v))
 
@@ -96,8 +136,19 @@ export const ProcessRecordsPage: React.FC<Props> = ({ projectId }) => {
   }
 
   return (
-    <Card
-      title={`UI 自动化过程明细（共 ${items.length} 条）`}
+    <div>
+      <div style={{ marginBottom: 14 }}>
+        <Segmented
+          value={activeView}
+          onChange={switchView}
+          options={[
+            { label: '自动化效果评测', value: 'evaluation' },
+            { label: '原有记录', value: 'legacy' },
+          ]}
+        />
+      </div>
+      <Card
+        title={`UI 自动化过程明细（共 ${items.length} 条）`}
       extra={
         <Button icon={<ReloadOutlined />} onClick={load}>
           刷新
@@ -347,5 +398,6 @@ export const ProcessRecordsPage: React.FC<Props> = ({ projectId }) => {
         )}
       </Drawer>
     </Card>
+    </div>
   )
 }
